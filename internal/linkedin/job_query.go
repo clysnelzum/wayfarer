@@ -31,6 +31,16 @@ func ValidJobID(id string) bool {
 	return jobIDPattern.MatchString(id)
 }
 
+// ValidCompanyID reports whether id is a positive numeric LinkedIn company identifier.
+func ValidCompanyID(id string) bool {
+	return companyIDPattern.MatchString(id)
+}
+
+// ValidGeoID reports whether id is a positive numeric LinkedIn geography identifier.
+func ValidGeoID(id string) bool {
+	return locationIDPattern.MatchString(id)
+}
+
 func (f JobFilters) empty() bool {
 	return f.LocationID == "" && len(f.LocationIDs) == 0 && f.CompanyID == "" && len(f.CompanyIDs) == 0 && f.PostedWithin == "" &&
 		len(f.Workplace) == 0 && len(f.Experience) == 0 && len(f.Employment) == 0 && len(f.SuggestedFacetIDs) == 0 &&

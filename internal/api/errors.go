@@ -15,8 +15,9 @@ type errorResponse struct {
 }
 
 type errorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code     string `json:"code"`
+	Message  string `json:"message"`
+	LoginURL string `json:"login_url,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, logger *slog.Logger, status int, body any) {
@@ -41,6 +42,12 @@ func writeJSON(w http.ResponseWriter, logger *slog.Logger, status int, body any)
 func writeError(w http.ResponseWriter, logger *slog.Logger, status int, code, message string) {
 	writeJSON(w, logger, status, errorResponse{
 		Error: errorDetail{Code: code, Message: message},
+	})
+}
+
+func writeAuthError(w http.ResponseWriter, logger *slog.Logger, status int, code, message, loginURL string) {
+	writeJSON(w, logger, status, errorResponse{
+		Error: errorDetail{Code: code, Message: message, LoginURL: loginURL},
 	})
 }
 
@@ -70,10 +77,14 @@ func mapError(err error) (status int, code, message, retryAfter string) {
 		return http.StatusNotFound, "recommendation_source_unavailable", "LinkedIn did not show this recommendation source in the current session.", ""
 	case errors.Is(err, linkedin.ErrJobNotFound):
 		return http.StatusNotFound, "job_not_found", "LinkedIn reports that the job is unavailable.", ""
+	case errors.Is(err, linkedin.ErrPostNotFound):
+		return http.StatusNotFound, "post_not_found", "LinkedIn reports that the post is unavailable.", ""
 	case errors.Is(err, linkedin.ErrProfileNotFound):
 		return http.StatusNotFound, "profile_not_found", "LinkedIn reports that the personal profile is unavailable.", ""
 	case errors.Is(err, linkedin.ErrCompanyNotFound):
 		return http.StatusNotFound, "company_not_found", "LinkedIn reports that the company profile is unavailable.", ""
+	case errors.Is(err, linkedin.ErrSchoolNotFound):
+		return http.StatusNotFound, "school_not_found", "LinkedIn reports that the school profile is unavailable.", ""
 	case errors.Is(err, linkedin.ErrInvalidInput):
 		return http.StatusBadRequest, "invalid_query", err.Error(), ""
 	case errors.Is(err, linkedin.ErrDebuggerUnavailable):

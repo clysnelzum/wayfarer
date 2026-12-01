@@ -116,7 +116,23 @@ func TestProfilesAndCompaniesHTTPThroughCDP(t *testing.T) {
 				`"associated_members_count":231102`,
 				`"workplace_policy":{`,
 				`"commitments":[`,
+				`"locations_may_be_truncated":true`,
 				`"affiliated_pages":[`,
+			},
+		},
+		{
+			name:        "company page jobs 200 partial",
+			apiPath:     "/v1/companies/acme/jobs?page=2",
+			wantNavPath: "/company/acme/jobs/",
+			value:       `{"state":"ok","value":{"source":"company_page","partial":true,"company_scope_guaranteed":false,"page":2,"cards_without_id":1,"items":[{"title":"Engineer","company":"Example","location":"Remote"},{"id":"12345","url":"https://www.linkedin.com/jobs/view/12345/","title":"Designer"}]}}`,
+			status:      http.StatusOK,
+			wantSubstrings: []string{
+				`"source":"company_page"`,
+				`"partial":true`,
+				`"company_scope_guaranteed":false`,
+				`"cards_without_id":1`,
+				`"title":"Engineer"`,
+				`"url":"https://www.linkedin.com/jobs/view/12345/"`,
 			},
 		},
 		{
@@ -164,7 +180,7 @@ func TestProfilesAndCompaniesHTTPThroughCDP(t *testing.T) {
 				defer ws.Close()
 				_ = ws.SetReadDeadline(time.Now().Add(5 * time.Second))
 				methods := []string{"Target.createTarget", "Target.attachToTarget"}
-				if strings.HasPrefix(tc.apiPath, "/v1/profiles/") {
+				if strings.HasPrefix(tc.apiPath, "/v1/profiles/") || strings.Contains(tc.apiPath, "/jobs?page=") {
 					methods = append(methods, "Emulation.setFocusEmulationEnabled", "Emulation.setDeviceMetricsOverride")
 				}
 				methods = append(methods, "Page.navigate", "Runtime.evaluate", "Target.closeTarget")

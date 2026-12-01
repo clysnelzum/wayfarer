@@ -25,7 +25,22 @@ const (
 	ScriptJobCompanies      ScriptID = "job_companies"
 	ScriptJobCompanyRecords ScriptID = "job_company_records"
 	ScriptProfile           ScriptID = "profile"
+	ScriptProfileDetails    ScriptID = "profile_details"
+	ScriptProfileContact    ScriptID = "profile_contact"
 	ScriptCompany           ScriptID = "company"
+	ScriptCompanyPeople     ScriptID = "company_people"
+	ScriptPeopleSearch      ScriptID = "people_search"
+	ScriptCompanySearch     ScriptID = "company_search"
+	ScriptCompanyPageJobs   ScriptID = "company_page_jobs"
+	ScriptAuthSession       ScriptID = "auth_session"
+	ScriptPostDetail        ScriptID = "post_detail"
+	ScriptEntityPosts       ScriptID = "entity_posts"
+	ScriptVerticalSearch    ScriptID = "vertical_search"
+	ScriptJobTracker        ScriptID = "job_tracker"
+	ScriptNotifications     ScriptID = "notifications"
+	ScriptNetwork           ScriptID = "network"
+	ScriptMessaging         ScriptID = "messaging"
+	ScriptSchool            ScriptID = "school"
 )
 
 // AllScriptIDs lists every required extractor script in deterministic order.
@@ -39,7 +54,22 @@ var AllScriptIDs = []ScriptID{
 	ScriptJobCompanies,
 	ScriptJobCompanyRecords,
 	ScriptProfile,
+	ScriptProfileDetails,
+	ScriptProfileContact,
 	ScriptCompany,
+	ScriptCompanyPeople,
+	ScriptPeopleSearch,
+	ScriptCompanySearch,
+	ScriptCompanyPageJobs,
+	ScriptAuthSession,
+	ScriptPostDetail,
+	ScriptEntityPosts,
+	ScriptVerticalSearch,
+	ScriptJobTracker,
+	ScriptNotifications,
+	ScriptNetwork,
+	ScriptMessaging,
+	ScriptSchool,
 }
 
 const linkedInAuthGuard = `() => location.origin !== 'https://www.linkedin.com' || /^\/(login|uas|checkpoint|authwall)(\/|$)/.test(location.pathname) || Boolean(document.querySelector('form[action*="login-submit"]'))`
@@ -62,6 +92,8 @@ type Provider interface {
 	JobCompanies(query string) (Invocation, error)
 	Profile() (Invocation, error)
 	Company() (Invocation, error)
+	PeopleSearch(query string, page int) (Invocation, error)
+	CompanySearch(query string, page int) (Invocation, error)
 	AuthGuard() string
 }
 
@@ -194,6 +226,23 @@ func (r *Registry) Company() (Invocation, error) {
 	return r.Build(ScriptCompany)
 }
 
+func (r *Registry) PeopleSearch(query string, page int) (Invocation, error) {
+	return r.Build(ScriptPeopleSearch, query, page)
+}
+
+func (r *Registry) CompanySearch(query string, page int) (Invocation, error) {
+	return r.Build(ScriptCompanySearch, query, page)
+}
+
+func (r *Registry) CompanyPageJobs(slug string, page int) (Invocation, error) {
+	return r.Build(ScriptCompanyPageJobs, slug, page)
+}
+
+// AuthSession builds the authenticated viewer session extractor invocation.
+func (r *Registry) AuthSession() (Invocation, error) {
+	return r.Build(ScriptAuthSession)
+}
+
 // Build constructs an Invocation for the given ScriptID and arguments.
 // Arguments are encoded uniformly via json.Marshal.
 func (r *Registry) Build(id ScriptID, args ...any) (Invocation, error) {
@@ -279,7 +328,71 @@ func (r *Registry) Build(id ScriptID, args ...any) (Invocation, error) {
 			Expression: "() => (" + src + ")(" + encodedQuery + ", (" + r.sources[ScriptJobCompanyRecords] + "))",
 		}, nil
 
-	case ScriptProfile, ScriptCompany, ScriptJobCards, ScriptJobDescription, ScriptJobCompanyRecords:
+	case ScriptPeopleSearch, ScriptCompanySearch:
+		if len(args) != 2 {
+			return Invocation{}, fmt.Errorf("script %q expects 2 arguments (query string, page int), got %d", id, len(args))
+		}
+		query, err := requireArg[string](id, args, 0, 2)
+		if err != nil {
+			return Invocation{}, err
+		}
+		page, err := requireArg[int](id, args, 1, 2)
+		if err != nil {
+			return Invocation{}, err
+		}
+		encodedQuery, err := encodeJSArg(query)
+		if err != nil {
+			return Invocation{}, err
+		}
+		encodedPage, err := encodeJSArg(page)
+		if err != nil {
+			return Invocation{}, err
+		}
+		return Invocation{ID: id, Expression: "() => (" + src + ")(" + encodedQuery + ", " + encodedPage + ")"}, nil
+
+	case ScriptCompanyPageJobs:
+		if len(args) != 2 {
+			return Invocation{}, fmt.Errorf("script %q expects 2 arguments (slug string, page int), got %d", id, len(args))
+		}
+		slug, err := requireArg[string](id, args, 0, 2)
+		if err != nil {
+			return Invocation{}, err
+		}
+		page, err := requireArg[int](id, args, 1, 2)
+		if err != nil {
+			return Invocation{}, err
+		}
+		encodedSlug, err := encodeJSArg(slug)
+		if err != nil {
+			return Invocation{}, err
+		}
+		encodedPage, err := encodeJSArg(page)
+		if err != nil {
+			return Invocation{}, err
+		}
+		return Invocation{ID: id, Expression: "() => (" + src + ")(" + encodedSlug + ", " + encodedPage + ")"}, nil
+
+	case ScriptPostDetail, ScriptEntityPosts, ScriptVerticalSearch, ScriptNotifications, ScriptNetwork, ScriptMessaging:
+		switch len(args) {
+		case 0:
+			return Invocation{
+				ID:         id,
+				Expression: "() => (" + src + ")()",
+			}, nil
+		case 1:
+			encodedOpts, err := encodeJSArg(args[0])
+			if err != nil {
+				return Invocation{}, err
+			}
+			return Invocation{
+				ID:         id,
+				Expression: "() => (" + src + ")(" + encodedOpts + ")",
+			}, nil
+		default:
+			return Invocation{}, fmt.Errorf("script %q expects 0 or 1 argument, got %d", id, len(args))
+		}
+
+	case ScriptProfile, ScriptCompany, ScriptJobCards, ScriptJobDescription, ScriptJobCompanyRecords, ScriptProfileDetails, ScriptAuthSession, ScriptProfileContact, ScriptJobTracker, ScriptCompanyPeople, ScriptSchool:
 		if len(args) != 0 {
 			return Invocation{}, fmt.Errorf("script %q expects 0 arguments, got %d", id, len(args))
 		}

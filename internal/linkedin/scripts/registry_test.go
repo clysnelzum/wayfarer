@@ -40,6 +40,22 @@ func TestDefaultRegistryLoadsAllScriptsAndDigests(t *testing.T) {
 			inv, err = reg.JobLocations("Buenos Aires")
 		case ScriptJobCompanies:
 			inv, err = reg.JobCompanies("Microsoft")
+		case ScriptPeopleSearch:
+			inv, err = reg.PeopleSearch("software engineer", 1)
+		case ScriptCompanySearch:
+			inv, err = reg.CompanySearch("software engineering", 1)
+		case ScriptCompanyPageJobs:
+			inv, err = reg.CompanyPageJobs("acme", 1)
+		case ScriptPostDetail:
+			inv, err = reg.Build(id, map[string]int{"maxComments": 20})
+		case ScriptEntityPosts:
+			inv, err = reg.Build(id, map[string]int{"limit": 10})
+		case ScriptVerticalSearch:
+			inv, err = reg.Build(id, map[string]string{"vertical": "posts"})
+		case ScriptNotifications, ScriptMessaging:
+			inv, err = reg.Build(id, map[string]any{"limit": 20})
+		case ScriptNetwork:
+			inv, err = reg.Build(id, map[string]any{"mode": "connections", "limit": 20})
 		default:
 			inv, err = reg.Build(id)
 		}
@@ -119,8 +135,20 @@ func TestBuildArgumentEncodingAndValidation(t *testing.T) {
 		"job_locations.js":       {Data: []byte("q => q")},
 		"job_companies.js":       {Data: []byte("(q, rec) => ({q, rec})")},
 		"job_company_records.js": {Data: []byte("b => b")},
+		"people_search.js":       {Data: []byte("(q, page) => ({q, page})")},
+		"company_search.js":      {Data: []byte("(q, page) => ({q, page})")},
 		"profile.js":             {Data: []byte("async () => ({profile: {}})")},
+		"profile_contact.js":     {Data: []byte("() => ({found: true})")},
 		"company.js":             {Data: []byte("() => ({company: {}})")},
+		"company_people.js":      {Data: []byte("() => ({found: true, people: []})")},
+		"post_detail.js":         {Data: []byte("(opts = {}) => opts")},
+		"entity_posts.js":        {Data: []byte("(opts = {}) => opts")},
+		"vertical_search.js":     {Data: []byte("(opts = {}) => opts")},
+		"job_tracker.js":         {Data: []byte("() => ({stage: 'saved', empty: true, items: []})")},
+		"notifications.js":       {Data: []byte("(opts = {}) => opts")},
+		"network.js":             {Data: []byte("(opts = {}) => opts")},
+		"messaging.js":           {Data: []byte("(opts = {}) => opts")},
+		"school.js":              {Data: []byte("() => ({found: true})")},
 	}
 	reg, err := NewRegistry(WithOverrideFS(override))
 	if err != nil {
@@ -163,6 +191,44 @@ func TestBuildArgumentEncodingAndValidation(t *testing.T) {
 		t.Fatalf("got %q, want %q", detailInv.Expression, wantDetail)
 	}
 
+	// Zero-arg scripts return the raw script expression.
+	for _, tc := range []struct {
+		id   ScriptID
+		want string
+	}{
+		{ScriptProfileContact, "() => ({found: true})"},
+		{ScriptJobTracker, "() => ({stage: 'saved', empty: true, items: []})"},
+		{ScriptCompanyPeople, "() => ({found: true, people: []})"},
+		{ScriptSchool, "() => ({found: true})"},
+	} {
+		inv, err := reg.Build(tc.id)
+		if err != nil {
+			t.Fatalf("Build(%q) failed: %v", tc.id, err)
+		}
+		if inv.ID != tc.id || inv.Expression != tc.want {
+			t.Fatalf("Build(%q) = %+v, want expression %q", tc.id, inv, tc.want)
+		}
+	}
+
+	// Optional-opts scripts invoke (src)() with 0 args and (src)(encoded) with 1 arg.
+	for _, id := range []ScriptID{ScriptPostDetail, ScriptEntityPosts, ScriptVerticalSearch, ScriptNotifications, ScriptNetwork, ScriptMessaging} {
+		inv0, err := reg.Build(id)
+		if err != nil {
+			t.Fatalf("Build(%q) with 0 args failed: %v", id, err)
+		}
+		if want := "() => ((opts = {}) => opts)()"; inv0.Expression != want {
+			t.Fatalf("Build(%q) 0 args = %q, want %q", id, inv0.Expression, want)
+		}
+
+		inv1, err := reg.Build(id, map[string]any{"limit": 15, "vertical": "posts"})
+		if err != nil {
+			t.Fatalf("Build(%q) with 1 arg failed: %v", id, err)
+		}
+		if want := `() => ((opts = {}) => opts)({"limit":15,"vertical":"posts"})`; inv1.Expression != want {
+			t.Fatalf("Build(%q) 1 arg = %q, want %q", id, inv1.Expression, want)
+		}
+	}
+
 	// Argument validation errors.
 	for _, tc := range []struct {
 		name string
@@ -177,6 +243,16 @@ func TestBuildArgumentEncodingAndValidation(t *testing.T) {
 		{"locations wrong type", ScriptJobLocations, []any{42}},
 		{"companies wrong arity", ScriptJobCompanies, []any{"a", "b"}},
 		{"profile extra arg", ScriptProfile, []any{"extra"}},
+		{"profile_contact extra arg", ScriptProfileContact, []any{"extra"}},
+		{"job_tracker extra arg", ScriptJobTracker, []any{"extra"}},
+		{"company_people extra arg", ScriptCompanyPeople, []any{"extra"}},
+		{"school extra arg", ScriptSchool, []any{"extra"}},
+		{"post_detail too many args", ScriptPostDetail, []any{map[string]int{"maxComments": 5}, "extra"}},
+		{"entity_posts too many args", ScriptEntityPosts, []any{map[string]int{"limit": 5}, "extra"}},
+		{"vertical_search too many args", ScriptVerticalSearch, []any{map[string]string{"vertical": "posts"}, "extra"}},
+		{"notifications too many args", ScriptNotifications, []any{map[string]int{"limit": 5}, "extra"}},
+		{"network too many args", ScriptNetwork, []any{map[string]string{"mode": "connections"}, "extra"}},
+		{"messaging too many args", ScriptMessaging, []any{map[string]int{"limit": 5}, "extra"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := reg.Build(tc.id, tc.args...); err == nil {

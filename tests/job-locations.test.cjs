@@ -235,6 +235,15 @@ test('returns no_suggestions_observed on timeout and null if textbox disappears 
     textboxes: () => (++vanishedPolls >= 2 ? [] : [box]),
   });
   assert.equal(vanished.result, null);
+
+  // The textbox can unmount between successive DOM queries. Reuse one
+  // snapshot per poll rather than querying twice and dereferencing null.
+  let snapshots = 0;
+  const racesOut = await runLocations('Rome', {
+    textboxes: () => (++snapshots === 1 ? [box] : snapshots === 2 ? [box] : []),
+    links: () => [],
+  });
+  assert.equal(racesOut.result, null);
 });
 
 test('filters malformed, untrusted, hidden, and duplicate suggestion links and caps at 15 items', async () => {
@@ -244,6 +253,7 @@ test('filters malformed, untrusted, hidden, and duplicate suggestion links and c
     suggestionLink(i === 0 ? longName : `City ${i}`, { geoId: String(1000 + i) }),
   );
   const links = [
+    makeNode('Malformed URL', { href: 'https://[invalid/?geoId=123' }),
     suggestionLink('Hidden City', { geoId: '9001', hidden: true }),
     suggestionLink('External Origin', { geoId: '9002', linkOrigin: 'https://evil.example' }),
     suggestionLink('Wrong Path', { geoId: '9003', pathname: '/jobs/view/1/' }),
@@ -253,6 +263,8 @@ test('filters malformed, untrusted, hidden, and duplicate suggestion links and c
     suggestionLink('Non-numeric GeoId', { geoId: 'abc123' }),
     suggestionLink('Too Long GeoId', { geoId: '1234567890123' }),
     suggestionLink('   ', { geoId: '9005' }),
+    suggestionLink('First duplicate', { geoId: '9006' }),
+    suggestionLink('Later duplicate', { geoId: '9006' }),
     ...valid17,
     suggestionLink('Duplicate First', { geoId: '1000' }),
   ];
@@ -264,7 +276,8 @@ test('filters malformed, untrusted, hidden, and duplicate suggestion links and c
 
   assert.equal(result.status, 'suggestions');
   assert.equal(result.items.length, 15);
-  assert.equal(result.items[0].id, '1000');
-  assert.equal(result.items[0].name.length, 300);
-  assert.equal(result.items[14].id, '1014');
+  assert.deepEqual(result.items[0], { id: '9006', name: 'First duplicate' });
+  assert.equal(result.items[1].id, '1000');
+  assert.equal(result.items[1].name.length, 300);
+  assert.equal(result.items[14].id, '1013');
 });

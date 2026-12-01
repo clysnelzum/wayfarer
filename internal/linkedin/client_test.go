@@ -90,6 +90,12 @@ func (f *fakeScriptProvider) Profile() (scripts.Invocation, error) {
 func (f *fakeScriptProvider) Company() (scripts.Invocation, error) {
 	return f.record(scripts.ScriptCompany)
 }
+func (f *fakeScriptProvider) PeopleSearch(query string, page int) (scripts.Invocation, error) {
+	return f.record(scripts.ScriptPeopleSearch, query, page)
+}
+func (f *fakeScriptProvider) CompanySearch(query string, page int) (scripts.Invocation, error) {
+	return f.record(scripts.ScriptCompanySearch, query, page)
+}
 func (f *fakeScriptProvider) AuthGuard() string {
 	return "() => false"
 }

@@ -1,312 +1,1779 @@
 {
   "openapi": "3.1.0",
-  "info": {"title": "Wayfarer API", "version": "1.0.0", "description": "Read-only views of an authenticated LinkedIn browsing session. No messaging endpoints."},
-  "servers": [{"url": "http://127.0.0.1:8765"}],
-  "security": [{"localToken": []}],
+  "info": {
+    "title": "Wayfarer API",
+    "version": "1.0.0",
+    "description": "Read-only views of an authenticated LinkedIn browsing session, plus local session-token authentication helpers."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8765"
+    }
+  ],
+  "security": [
+    {
+      "localToken": []
+    }
+  ],
   "paths": {
-    "/healthz": {"get": {"operationId": "getHealth", "summary": "Check local process health", "responses": {
-      "200": {"description": "The HTTP server is up; this does not check Chrome", "content": {"application/json": {"schema": {"type": "object", "required": ["status"], "properties": {"status": {"const": "ok"}}}}}},
-      "default": {"$ref": "#/components/responses/Error"}
-    }}},
-    "/v1/feed": {"get": {"operationId": "getFeed", "summary": "Read the personalized feed", "parameters": [
-      {"name": "limit", "in": "query", "description": "Request up to this many cards using bounded in-page pagination. Omit for the initially rendered batch without scrolling.", "schema": {"type": "integer", "minimum": 1, "maximum": 30}}
-    ], "responses": {
-      "200": {"description": "Feed cards", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Feed"}}}},
-      "default": {"$ref": "#/components/responses/Error"}
-    }}},
-    "/v1/jobs": {"get": {"operationId": "listJobs", "summary": "Read recommendations or search jobs", "parameters": [
-      {"name": "q", "in": "query", "description": "Keyword search; omit for recommendations. The UTF-8 string must not exceed 240 bytes.", "schema": {"type": "string", "minLength": 1, "maxLength": 240}},
-      {"name": "source", "in": "query", "description": "Run the personalized Show all search for a supported recommendation section. May only be combined with page and source_ref.", "schema": {"type": "string", "enum": ["preferences", "profile_match"]}},
-      {"name": "source_ref", "in": "query", "description": "Optional opaque context from sections or search. Requires the same source. Valid for up to ten minutes and only on the issuing Wayfarer instance.", "schema": {"type": "string", "minLength": 1, "maxLength": 4096}},
-      {"name": "limit", "in": "query", "description": "Request up to this many recommendations with bounded scrolling. Omit for the initial batch only. Cannot be combined with q, page, or search filters.", "schema": {"type": "integer", "minimum": 1, "maximum": 50}},
-      {"name": "page", "in": "query", "description": "One-based search page. Requires q or source. Defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 100}},
-      {"name": "geo_id", "in": "query", "description": "LinkedIn geography ID from job location autocomplete. Requires q. Cannot be combined with geo_ids.", "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,11}$"}},
-      {"name": "geo_ids", "in": "query", "description": "Comma-separated LinkedIn geography IDs. Requires q. Cannot be combined with geo_id.", "style": "form", "explode": false, "schema": {"type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true, "items": {"type": "string", "pattern": "^[1-9][0-9]{0,11}$"}}},
-      {"name": "company_id", "in": "query", "description": "Numeric LinkedIn organization ID, not a company slug. Requires q and cannot be combined with company_ids.", "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}},
-      {"name": "company_ids", "in": "query", "description": "Comma-separated LinkedIn organization IDs. Requires q and cannot be combined with company_id.", "style": "form", "explode": false, "schema": {"type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true, "items": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}}},
-      {"name": "posted_within", "in": "query", "description": "Posting age filter. Requires q.", "schema": {"type": "string", "enum": ["day", "week", "month"]}},
-      {"name": "workplace", "in": "query", "description": "Comma-separated workplace options. Requires q.", "style": "form", "explode": false, "schema": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"$ref": "#/components/schemas/Workplace"}}},
-      {"name": "experience", "in": "query", "description": "Comma-separated experience levels. Requires q.", "style": "form", "explode": false, "schema": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"type": "string", "enum": ["entry", "senior", "manager", "director", "executive"]}}},
-      {"name": "employment_type", "in": "query", "description": "Comma-separated employment types. Requires q.", "style": "form", "explode": false, "schema": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"type": "string", "enum": ["full_time", "part_time", "contract", "internship", "volunteer"]}}},
-      {"name": "easy_apply", "in": "query", "description": "Enable the LinkedIn Easy Apply filter. Requires q.", "schema": {"type": "boolean"}},
-      {"name": "in_network", "in": "query", "description": "Enable the In My Network filter. Requires q.", "schema": {"type": "boolean"}},
-      {"name": "verified", "in": "query", "description": "Enable the Verified job filter. Requires q.", "schema": {"type": "boolean"}},
-      {"name": "suggested_facet_ids", "in": "query", "description": "Comma-separated IDs from search.suggested_facets. Requires q. Reuse with the search that returned them; available suggestions may change.", "style": "form", "explode": false, "schema": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true, "items": {"type": "string", "pattern": "^(228001|230001):[1-9][0-9]{0,11}$"}}},
-      {"name": "under_10_applicants", "in": "query", "description": "Enable the LinkedIn Under 10 Applicants filter. Requires q; does not independently certify each posting's applicant count.", "schema": {"type": "boolean"}}
-    ], "responses": {
-      "200": {"description": "Job cards, with pagination and search evidence or recommendation sections when available", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/JobResults"}}}},
-      "404": {"description": "LinkedIn did not show the requested recommendation source (recommendation_source_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-      "410": {"description": "The source reference has expired, is invalid, or does not belong to the requested source (recommendation_source_ref_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-      "502": {"description": "Upstream read failed or LinkedIn dropped or changed a requested search control (upstream_search_changed)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-      "503": {"description": "Chrome debugger unavailable (upstream_debugger_unavailable), capacity exhausted (upstream_busy), or LinkedIn authentication required (upstream_auth_required)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-      "default": {"$ref": "#/components/responses/Error"}
-    }}},
-    "/v1/jobs/locations": {"get": {"operationId": "suggestJobLocations", "summary": "Look up LinkedIn geography IDs", "parameters": [
-      {"name": "q", "in": "query", "required": true, "description": "Location name; at least two characters and at most 120 UTF-8 bytes.", "schema": {"type": "string", "minLength": 2, "maxLength": 120}}
-    ], "responses": {
-      "200": {"description": "Job-search location suggestions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/JobLocations"}}}},
-      "default": {"$ref": "#/components/responses/Error"}
-    }}},
-    "/v1/jobs/companies": {"get": {"operationId": "suggestJobCompanies", "summary": "Look up organization IDs for the job search company filter", "parameters": [
-      {"name": "q", "in": "query", "required": true, "description": "Company name or prefix; at least two characters and at most 120 UTF-8 bytes.", "schema": {"type": "string", "minLength": 2, "maxLength": 120}}
-    ], "responses": {
-      "200": {"description": "Suggestions in LinkedIn picker order; pass their IDs to company_id or company_ids", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/JobCompanies"}}}},
-      "default": {"$ref": "#/components/responses/Error"}
-    }}},
-    "/v1/jobs/{id}": {"get": {"operationId": "getJob", "summary": "Read one job posting", "parameters": [
-      {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}}
-    ], "responses": {
-      "200": {"description": "Job detail", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Job"}}}},
-      "404": {"$ref": "#/components/responses/NotFound"},
-      "default": {"$ref": "#/components/responses/Error"}
-    }}},
-    "/v1/profiles/{slug}": {"get": {"operationId": "getProfile", "summary": "Read a personal profile", "description": "Returns the rendered personal profile top card, summary, featured items, recent activity, experience, education, certifications, skills, languages, projects, volunteering, publications, honors, recommendations, and interests when visible.", "parameters": [
-      {"$ref": "#/components/parameters/Slug"}
-    ], "responses": {
-      "200": {"description": "Personal profile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Profile"}}}},
-      "404": {"$ref": "#/components/responses/NotFound"},
-      "default": {"$ref": "#/components/responses/Error"}
-    }}},
-    "/v1/companies/{slug}": {"get": {"operationId": "getCompany", "summary": "Read a company profile's About page", "description": "Returns the company top card, About overview details, workplace policy, commitments, locations, affiliated pages, and similar pages when visible.", "parameters": [
-      {"$ref": "#/components/parameters/Slug"}
-    ], "responses": {
-      "200": {"description": "Company profile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Company"}}}},
-      "404": {"$ref": "#/components/responses/NotFound"},
-      "default": {"$ref": "#/components/responses/Error"}
-    }}}
+    "/healthz": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Check local process health",
+        "responses": {
+          "200": {
+            "description": "The HTTP server is up; this does not check Chrome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status"],
+                  "properties": {
+                    "status": {"const": "ok"}
+                  }
+                }
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenAPISpec",
+        "summary": "Serve the Wayfarer OpenAPI 3.1 specification",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 JSON specification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["openapi", "info", "paths"],
+                  "properties": {
+                    "openapi": {"type": "string"},
+                    "info": {"type": "object"},
+                    "servers": {"type": "array", "items": {"type": "object"}},
+                    "security": {"type": "array", "items": {"type": "object"}},
+                    "paths": {"type": "object"},
+                    "components": {"type": "object"}
+                  }
+                }
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/auth/login": {
+      "get": {
+        "operationId": "authLogin",
+        "summary": "Validate LinkedIn session and issue a session token, or redirect to LinkedIn login",
+        "security": [],
+        "parameters": [
+          {
+            "name": "redirect",
+            "in": "query",
+            "description": "When true, responds with a 302 redirect to the LinkedIn login page instead of initiating interactive Chrome login and issuing a session token.",
+            "schema": {"type": "boolean"}
+          },
+          {
+            "name": "force_login",
+            "in": "query",
+            "description": "When true, always opens the LinkedIn login flow in Chrome even if a browser session is already active.",
+            "schema": {"type": "boolean"}
+          },
+          {
+            "name": "return_to",
+            "in": "query",
+            "description": "Optional loopback redirect URL (http://localhost, http://127.0.0.1, or http://[::1]) to redirect to with #token=<token> after session capture.",
+            "schema": {"type": "string", "format": "uri"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Validated LinkedIn session and issued Wayfarer session token",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/AuthTokenResponse"}
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to LinkedIn login or validated loopback return_to URL",
+            "headers": {
+              "Location": {
+                "description": "Target redirect URL",
+                "schema": {"type": "string", "format": "uri"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/auth/callback": {
+      "get": {
+        "operationId": "authCallback",
+        "summary": "Verify completed LinkedIn login and issue a validated session token",
+        "security": [],
+        "parameters": [
+          {
+            "name": "return_to",
+            "in": "query",
+            "description": "Optional loopback redirect URL (http://localhost, http://127.0.0.1, or http://[::1]) to redirect to with #token=<token> after session capture.",
+            "schema": {"type": "string", "format": "uri"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Validated LinkedIn session and issued Wayfarer session token",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/AuthTokenResponse"}
+              }
+            }
+          },
+          "302": {
+            "description": "Redirect to validated loopback return_to URL with #token=<token>",
+            "headers": {
+              "Location": {
+                "description": "Loopback return_to URL with fragment token",
+                "schema": {"type": "string", "format": "uri"}
+              }
+            }
+          },
+          "401": {
+            "description": "LinkedIn login not completed (auth_required)",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Error"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/auth/status": {
+      "get": {
+        "operationId": "getAuthStatus",
+        "summary": "Check current Wayfarer token and LinkedIn session status",
+        "parameters": [
+          {
+            "name": "live",
+            "in": "query",
+            "description": "When true, actively validates the LinkedIn browser session against Chrome.",
+            "schema": {"type": "boolean"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token and LinkedIn session validation status",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/AuthStatusResponse"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "authLogout",
+        "summary": "Revoke the active Wayfarer session token",
+        "responses": {
+          "200": {
+            "description": "Session token revocation result",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/AuthLogoutResponse"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "operationId": "getMe",
+        "summary": "Read the authenticated LinkedIn viewer session",
+        "responses": {
+          "200": {
+            "description": "Authenticated LinkedIn viewer session",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ViewerSession"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/feed": {
+      "get": {
+        "operationId": "getFeed",
+        "summary": "Read the personalized feed",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Request up to this many cards using bounded in-page pagination. Omit for the initially rendered batch without scrolling.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 30}
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Optional feed sort order.",
+            "schema": {"type": "string", "enum": ["top", "recent"]}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Feed cards",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Feed"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/posts/{id}": {
+      "get": {
+        "operationId": "getPost",
+        "summary": "Read a single LinkedIn post and initial comments",
+        "parameters": [
+          {"$ref": "#/components/parameters/PostID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Post detail and initial comments",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/PostDetail"}
+              }
+            }
+          },
+          "404": {
+            "description": "LinkedIn explicitly indicated the post is unavailable (post_not_found)",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Error"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/posts/{id}/comments": {
+      "get": {
+        "operationId": "getPostComments",
+        "summary": "Read comments rendered on a LinkedIn post",
+        "parameters": [
+          {"$ref": "#/components/parameters/PostID"},
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of comments to extract; defaults to 20.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 50}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Post comments",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/PostCommentsResult"}
+              }
+            }
+          },
+          "404": {
+            "description": "LinkedIn explicitly indicated the post is unavailable (post_not_found)",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Error"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/jobs": {
+      "get": {
+        "operationId": "listJobs",
+        "summary": "Read recommendations or search jobs",
+        "parameters": [
+          {"name": "q", "in": "query", "description": "Keyword search; omit for recommendations. The UTF-8 string must not exceed 240 bytes.", "schema": {"type": "string", "minLength": 1, "maxLength": 240}},
+          {"name": "source", "in": "query", "description": "Run the personalized Show all search for a supported recommendation section. May only be combined with page and source_ref.", "schema": {"type": "string", "enum": ["preferences", "profile_match"]}},
+          {"name": "source_ref", "in": "query", "description": "Optional opaque context from sections or search. Requires the same source. Valid for up to ten minutes and only on the issuing Wayfarer instance.", "schema": {"type": "string", "minLength": 1, "maxLength": 4096}},
+          {"name": "limit", "in": "query", "description": "Request up to this many recommendations with bounded scrolling. Omit for the initial batch only. Cannot be combined with q, page, or search filters.", "schema": {"type": "integer", "minimum": 1, "maximum": 50}},
+          {"name": "page", "in": "query", "description": "One-based search page. Requires q or source. Defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 100}},
+          {"name": "geo_id", "in": "query", "description": "LinkedIn geography ID from job location autocomplete. Requires q. Cannot be combined with geo_ids.", "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,11}$"}},
+          {"name": "geo_ids", "in": "query", "description": "Comma-separated LinkedIn geography IDs. Requires q. Cannot be combined with geo_id.", "style": "form", "explode": false, "schema": {"type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true, "items": {"type": "string", "pattern": "^[1-9][0-9]{0,11}$"}}},
+          {"name": "company_id", "in": "query", "description": "Numeric LinkedIn organization ID, not a company slug. Requires q and cannot be combined with company_ids.", "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}},
+          {"name": "company_ids", "in": "query", "description": "Comma-separated LinkedIn organization IDs. Requires q and cannot be combined with company_id.", "style": "form", "explode": false, "schema": {"type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true, "items": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}}},
+          {"name": "posted_within", "in": "query", "description": "Posting age filter. Requires q.", "schema": {"type": "string", "enum": ["day", "week", "month"]}},
+          {"name": "workplace", "in": "query", "description": "Comma-separated workplace options. Requires q.", "style": "form", "explode": false, "schema": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"$ref": "#/components/schemas/Workplace"}}},
+          {"name": "experience", "in": "query", "description": "Comma-separated experience levels. Requires q.", "style": "form", "explode": false, "schema": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"type": "string", "enum": ["entry", "senior", "manager", "director", "executive"]}}},
+          {"name": "employment_type", "in": "query", "description": "Comma-separated employment types. Requires q.", "style": "form", "explode": false, "schema": {"type": "array", "uniqueItems": true, "minItems": 1, "items": {"type": "string", "enum": ["full_time", "part_time", "contract", "internship", "volunteer"]}}},
+          {"name": "easy_apply", "in": "query", "description": "Enable the LinkedIn Easy Apply filter. Requires q.", "schema": {"type": "boolean"}},
+          {"name": "in_network", "in": "query", "description": "Enable the In My Network filter. Requires q.", "schema": {"type": "boolean"}},
+          {"name": "verified", "in": "query", "description": "Enable the Verified job filter. Requires q.", "schema": {"type": "boolean"}},
+          {"name": "suggested_facet_ids", "in": "query", "description": "Comma-separated IDs from search.suggested_facets. Requires q. Reuse with the search that returned them; available suggestions may change.", "style": "form", "explode": false, "schema": {"type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true, "items": {"type": "string", "pattern": "^(228001|230001):[1-9][0-9]{0,11}$"}}},
+          {"name": "under_10_applicants", "in": "query", "description": "Enable the LinkedIn Under 10 Applicants filter. Requires q; does not independently certify each posting's applicant count.", "schema": {"type": "boolean"}}
+        ],
+        "responses": {
+          "200": {"description": "Job cards, with pagination and search evidence or recommendation sections when available", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/JobResults"}}}},
+          "404": {"description": "LinkedIn did not show the requested recommendation source (recommendation_source_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "410": {"description": "The source reference has expired, is invalid, or does not belong to the requested source (recommendation_source_ref_unavailable)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "502": {"description": "Upstream read failed or LinkedIn dropped or changed a requested search control (upstream_search_changed)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "Chrome debugger unavailable (upstream_debugger_unavailable), capacity exhausted (upstream_busy), or LinkedIn authentication required (upstream_auth_required)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/jobs/locations": {
+      "get": {
+        "operationId": "suggestJobLocations",
+        "summary": "Look up LinkedIn geography IDs",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "description": "Location name; at least two characters and at most 120 UTF-8 bytes.", "schema": {"type": "string", "minLength": 2, "maxLength": 120}}
+        ],
+        "responses": {
+          "200": {"description": "Job-search location suggestions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/JobLocations"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/jobs/companies": {
+      "get": {
+        "operationId": "suggestJobCompanies",
+        "summary": "Look up organization IDs for the job search company filter",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "description": "Company name or prefix; at least two characters and at most 120 UTF-8 bytes.", "schema": {"type": "string", "minLength": 2, "maxLength": 120}}
+        ],
+        "responses": {
+          "200": {"description": "Suggestions in LinkedIn picker order; pass their IDs to company_id or company_ids", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/JobCompanies"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/jobs/tracker": {
+      "get": {
+        "operationId": "getJobTracker",
+        "summary": "Read tracked jobs from LinkedIn's job tracker",
+        "parameters": [
+          {
+            "name": "stage",
+            "in": "query",
+            "description": "Job tracker pipeline stage; defaults to saved.",
+            "schema": {"type": "string", "enum": ["applied", "saved", "interview", "archived"]}
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "One-based page index; defaults to 1.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 20}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tracked job cards for the requested stage and page",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/JobTrackerResults"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/jobs/{id}": {
+      "get": {
+        "operationId": "getJob",
+        "summary": "Read one job posting",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Job detail", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Job"}}}},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/search/people": {
+      "get": {
+        "operationId": "searchPeople",
+        "summary": "Search public LinkedIn people results",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 240}},
+          {"name": "page", "in": "query", "description": "One-based result page; defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 100}},
+          {"name": "current_company_id", "in": "query", "description": "Numeric LinkedIn organization ID for the current-company filter. May be combined with geo_id.", "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}},
+          {"name": "geo_id", "in": "query", "description": "Numeric LinkedIn geography ID from the native people-search location filter. May be combined with current_company_id.", "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,11}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Visible result page; empty is true only when LinkedIn displays an explicit no-results heading. The page contains visible records only and does not claim search completeness.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PeopleSearchResults"}}}},
+          "502": {"description": "Unrecognized or inconsistent upstream results.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/search/companies": {
+      "get": {
+        "operationId": "searchCompanies",
+        "summary": "Search public LinkedIn company results",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 240}},
+          {"name": "page", "in": "query", "description": "One-based result page; defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}
+        ],
+        "responses": {
+          "200": {"description": "Visible result page; empty is true only when LinkedIn displays an explicit no-results heading. The page contains visible records only and does not claim search completeness.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CompanySearchResults"}}}},
+          "502": {"description": "Unrecognized or inconsistent upstream results.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/search/posts": {
+      "get": {
+        "operationId": "searchPosts",
+        "summary": "Search LinkedIn posts",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 200}},
+          {"name": "page", "in": "query", "description": "One-based result page; defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 100}},
+          {"name": "sort", "in": "query", "description": "Sort order for post search results.", "schema": {"type": "string", "enum": ["relevance", "date"]}},
+          {"name": "date_posted", "in": "query", "description": "Filter posts by publication recency.", "schema": {"type": "string", "enum": ["past-24h", "past-week", "past-month"]}}
+        ],
+        "responses": {
+          "200": {"description": "Visible post search result page.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VerticalSearchResults"}}}},
+          "502": {"description": "Unrecognized or inconsistent upstream results.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/search/schools": {
+      "get": {
+        "operationId": "searchSchools",
+        "summary": "Search LinkedIn schools",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 200}},
+          {"name": "page", "in": "query", "description": "One-based result page; defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}
+        ],
+        "responses": {
+          "200": {"description": "Visible school search result page.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VerticalSearchResults"}}}},
+          "502": {"description": "Unrecognized or inconsistent upstream results.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/search/groups": {
+      "get": {
+        "operationId": "searchGroups",
+        "summary": "Search LinkedIn groups",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 200}},
+          {"name": "page", "in": "query", "description": "One-based result page; defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}
+        ],
+        "responses": {
+          "200": {"description": "Visible group search result page.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VerticalSearchResults"}}}},
+          "502": {"description": "Unrecognized or inconsistent upstream results.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/search/events": {
+      "get": {
+        "operationId": "searchEvents",
+        "summary": "Search LinkedIn events",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 200}},
+          {"name": "page", "in": "query", "description": "One-based result page; defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}
+        ],
+        "responses": {
+          "200": {"description": "Visible event search result page.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VerticalSearchResults"}}}},
+          "502": {"description": "Unrecognized or inconsistent upstream results.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/search/all": {
+      "get": {
+        "operationId": "searchAll",
+        "summary": "Search across all LinkedIn verticals",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 200}},
+          {"name": "page", "in": "query", "description": "One-based result page; defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}
+        ],
+        "responses": {
+          "200": {"description": "Visible blended search result page.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VerticalSearchResults"}}}},
+          "502": {"description": "Unrecognized or inconsistent upstream results.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/profiles/{slug}": {
+      "get": {
+        "operationId": "getProfile",
+        "summary": "Read a personal profile",
+        "description": "Returns the rendered personal profile top card, summary, featured items, recent activity, experience, education, certifications, skills, languages, projects, volunteering, publications, honors, recommendations, and interests when visible.",
+        "parameters": [
+          {"$ref": "#/components/parameters/Slug"}
+        ],
+        "responses": {
+          "200": {"description": "Personal profile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Profile"}}}},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/profiles/{slug}/details/{section}": {
+      "get": {
+        "operationId": "getProfileDetails",
+        "summary": "Read a profile details sub-route",
+        "description": "Returns visible generic row text and links for a supported personal profile details route. Every result is partial with unknown completeness because the rendered DOM exposes no verified end-of-list signal. Empty entries with load_incomplete=true are not evidence of an empty list.",
+        "parameters": [
+          {"$ref": "#/components/parameters/Slug"},
+          {
+            "name": "section",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "experience",
+                "education",
+                "skills",
+                "certifications",
+                "projects",
+                "recommendations",
+                "interests",
+                "languages",
+                "volunteering",
+                "volunteering-experiences",
+                "publications",
+                "honors",
+                "courses",
+                "organizations",
+                "patents",
+                "test-scores",
+                "causes"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {"description": "Partial rendered detail rows", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProfileDetails"}}}},
+          "400": {"$ref": "#/components/responses/Error"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/profiles/{slug}/contact-info": {
+      "get": {
+        "operationId": "getProfileContactInfo",
+        "summary": "Read a personal profile's contact-info overlay",
+        "parameters": [
+          {"$ref": "#/components/parameters/Slug"}
+        ],
+        "responses": {
+          "200": {"description": "Profile contact information", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProfileContactInfo"}}}},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/profiles/{slug}/posts": {
+      "get": {
+        "operationId": "getProfilePosts",
+        "summary": "Read recent posts from a personal profile's activity timeline",
+        "parameters": [
+          {"$ref": "#/components/parameters/Slug"},
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of posts to extract; defaults to 10.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 30}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Recent profile posts", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityPostsResult"}}}},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/companies/{slug}": {
+      "get": {
+        "operationId": "getCompany",
+        "summary": "Read a company profile's About page",
+        "description": "Returns the company top card, About overview details, workplace policy, commitments, locations, affiliated pages, and similar pages when visible.",
+        "parameters": [
+          {"$ref": "#/components/parameters/Slug"}
+        ],
+        "responses": {
+          "200": {"description": "Company profile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Company"}}}},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/companies/{slug}/jobs": {
+      "get": {
+        "operationId": "getCompanyPageJobs",
+        "summary": "Read recent jobs shown on a company page",
+        "description": "A partial view of the company page, which may contain jobs from affiliated organizations. Cards without a verifiable posting ID are returned without id or url. An unconfirmed page or unavailable module is an upstream error, not an empty result.",
+        "parameters": [
+          {"$ref": "#/components/parameters/Slug"},
+          {"name": "page", "in": "query", "description": "One-based page; defaults to 1.", "schema": {"type": "integer", "minimum": 1, "maximum": 9}}
+        ],
+        "responses": {
+          "200": {"description": "Partial visible company-page jobs", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CompanyPageJobs"}}}},
+          "400": {"$ref": "#/components/responses/Error"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/companies/{slug}/people": {
+      "get": {
+        "operationId": "getCompanyPeople",
+        "summary": "Read associated member insights and visible employees on a company's People tab",
+        "parameters": [
+          {"$ref": "#/components/parameters/Slug"},
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Optional keyword filter for employees; 1 to 240 UTF-8 bytes.",
+            "schema": {"type": "string", "minLength": 1, "maxLength": 240}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Company people insights and visible member cards", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CompanyPeopleResults"}}}},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/companies/{slug}/posts": {
+      "get": {
+        "operationId": "getCompanyPosts",
+        "summary": "Read recent posts from a company page's posts timeline",
+        "parameters": [
+          {"$ref": "#/components/parameters/Slug"},
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of posts to extract; defaults to 10.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 30}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Recent company posts", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityPostsResult"}}}},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/notifications": {
+      "get": {
+        "operationId": "getNotifications",
+        "summary": "Read notifications for the signed-in LinkedIn account",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of notifications to extract; defaults to 20.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 50}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Notification cards", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotificationsResult"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/network/connections": {
+      "get": {
+        "operationId": "getConnections",
+        "summary": "Read 1st-degree connections for the signed-in LinkedIn account",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of connections to extract; defaults to 20.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 50}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Connection cards", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConnectionsResult"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/network/invitations": {
+      "get": {
+        "operationId": "getInvitations",
+        "summary": "Read pending received or sent network invitations",
+        "parameters": [
+          {
+            "name": "direction",
+            "in": "query",
+            "description": "Invitation direction; defaults to received.",
+            "schema": {"type": "string", "enum": ["received", "sent"]}
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of invitations to extract; defaults to 20.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 50}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Pending invitations for the requested direction", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/InvitationsResult"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/messaging/conversations": {
+      "get": {
+        "operationId": "getConversations",
+        "summary": "Read conversation summaries from LinkedIn messaging",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of conversations to extract; defaults to 20.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 50}
+          }
+        ],
+        "responses": {
+          "200": {"description": "Messaging conversation summaries", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConversationsResult"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/v1/schools/{slug}": {
+      "get": {
+        "operationId": "getSchool",
+        "summary": "Read a school profile's About page",
+        "parameters": [
+          {"$ref": "#/components/parameters/Slug"}
+        ],
+        "responses": {
+          "200": {"description": "School profile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/School"}}}},
+          "404": {
+            "description": "LinkedIn explicitly indicated the school profile is unavailable (school_not_found)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    }
   },
   "components": {
-    "securitySchemes": {"localToken": {"type": "http", "scheme": "bearer"}},
-    "parameters": {"Slug": {"name": "slug", "in": "path", "required": true, "description": "LinkedIn personal or company profile URL slug, not a display name or a full URL.", "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,99}$"}}},
+    "securitySchemes": {
+      "localToken": {"type": "http", "scheme": "bearer"}
+    },
+    "parameters": {
+      "Slug": {
+        "name": "slug",
+        "in": "path",
+        "required": true,
+        "description": "LinkedIn personal, company, or school profile URL slug, not a display name or a full URL.",
+        "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,99}$"}
+      },
+      "PostID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Numeric activity ID, LinkedIn post URN (urn:li:activity:..., urn:li:ugcPost:..., urn:li:share:...), or post slug.",
+        "schema": {
+          "type": "string",
+          "pattern": "^([0-9]{1,30}|urn:li:(activity|ugcPost|share):[A-Za-z0-9_-]{1,64}|[A-Za-z0-9][A-Za-z0-9_-]{0,199})$"
+        }
+      }
+    },
     "responses": {
-      "NotFound": {"description": "LinkedIn explicitly indicated the resource is unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-      "Error": {"description": "Invalid input, invalid token, unsupported method, or an upstream failure", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+      "NotFound": {
+        "description": "LinkedIn explicitly indicated the resource is unavailable",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      },
+      "Error": {
+        "description": "Invalid input, invalid token, unsupported method, or an upstream failure",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+      }
     },
     "schemas": {
-      "Feed": {"type": "object", "required": ["items", "load_status"], "properties": {
-        "items": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/FeedPost"}},
-        "sort": {"type": "string", "enum": ["recent", "top"], "description": "The account's observed sort mode; not changed by this call."},
-        "has_more": {"const": true, "description": "Present only if additional cards or an enabled load-more control were observed; omission does not mean the feed is exhausted."},
-        "load_status": {"type": "string", "enum": ["initial", "limit_reached", "budget_reached", "no_more_observed", "no_progress"]}
-      }},
-      "FeedPost": {"type": "object", "required": ["id", "text", "content"], "properties": {
-        "id": {"type": "string", "description": "Opaque card key, not an activity URN or permalink."},
-        "text": {"type": "string", "description": "Rendered card text, including UI labels."},
-        "content": {"type": "string", "description": "Post body when available, otherwise an empty string."},
-        "url": {"type": "string", "format": "uri"},
-        "author": {"type": "object", "required": ["kind", "slug", "name", "url"], "properties": {
-          "kind": {"type": "string", "enum": ["person", "company"]}, "slug": {"type": "string"}, "name": {"type": "string"}, "url": {"type": "string", "format": "uri"}
-        }},
-        "published_label": {"type": "string", "description": "Relative text as shown, not an absolute timestamp."},
-        "hashtags": {"type": "array", "items": {"type": "string"}},
-        "media": {"type": "array", "items": {"type": "object", "required": ["type"], "properties": {
-          "type": {"type": "string", "enum": ["image", "video"]}, "url": {"type": "string", "format": "uri"}, "alt": {"type": "string"}
-        }}},
-        "engagement": {"type": "object", "properties": {
-          "reaction_count": {"type": "integer", "minimum": 0}, "comment_count": {"type": "integer", "minimum": 0}, "repost_count": {"type": "integer", "minimum": 0}
-        }},
-        "sponsored": {"const": true, "description": "Present when a sponsored label was detected."}
-      }},
-      "JobResults": {"type": "object", "required": ["items"], "properties": {
-        "items": {"type": "array", "maxItems": 50, "description": "Search pages and initial recommendations return up to 25 cards; expanded recommendations respect limit.", "items": {"$ref": "#/components/schemas/JobSummary"}},
-        "recommendation_status": {"type": "string", "enum": ["limit_reached", "no_more_observed", "budget_reached"], "description": "Present for recommendation requests with limit. Describes why this scan stopped, not whether all personalized recommendations have been returned."},
-        "sections": {"type": "array", "maxItems": 12, "description": "Visible groups on the recommendations page. IDs reference items in this response; the same ID may occur in several groups.", "items": {"type": "object", "required": ["title", "job_ids"], "properties": {
-          "title": {"type": "string"}, "source": {"type": "string", "enum": ["preferences", "profile_match"], "description": "Optional Show all source usable in the listJobs request."}, "source_ref": {"type": "string", "description": "Opaque reference to the Show all context observed with this section."}, "job_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
-        }}},
-        "pagination": {"type": "object", "required": ["page", "has_more"], "properties": {
-          "page": {"type": "integer", "minimum": 1, "maximum": 100}, "has_more": {"type": "boolean"}, "next_page": {"type": "integer", "minimum": 2, "maximum": 100},
-          "out_of_range": {"const": true, "description": "An explicitly empty page whose offset meets or exceeds LinkedIn's positive, unqualified result total. Omitted when this cannot be established."}
-        }},
-        "search": {"type": "object", "required": ["match_mode"], "properties": {
-          "source": {"type": "string", "enum": ["preferences", "profile_match"], "description": "Present on a recommendation section search."},
-          "source_ref": {"type": "string", "description": "Opaque reference to reuse with the same source on subsequent pages."},
-          "match_mode": {"type": "string", "enum": ["results", "broadened", "no_results"], "description": "Broadened means LinkedIn explicitly showed alternatives to exact matches. Results does not guarantee strict filtering."},
-          "result_count": {"type": "integer", "minimum": 0}, "result_count_qualifier": {"$ref": "#/components/schemas/CountQualifier"},
-          "location_label": {"type": "string"},
-          "result_count_label": {"type": "string", "description": "Localized result total as displayed by LinkedIn."},
-          "notice": {"type": "string", "description": "Upstream broadened-search or empty-result message when displayed."},
-          "selected_job_id": {"type": "string", "description": "ID selected in LinkedIn's results pane when navigation exposes it."},
-          "alert_enabled": {"type": "boolean", "description": "State read from LinkedIn's visible alert switch for this search. Omitted when the switch or its state cannot be identified. The API does not modify the alert."},
-          "suggested_facets": {"type": "array", "maxItems": 12, "description": "Recognized dynamic suggestions in toolbar order. Omitted when unavailable.", "items": {"type": "object", "required": ["id", "label", "selected"], "properties": {
-            "id": {"type": "string", "pattern": "^(228001|230001):[1-9][0-9]{0,11}$", "description": "Reuse this identifier as returned; do not derive it from a label."},
-            "label": {"type": "string", "description": "Localized suggestion label."},
-            "selected": {"type": "boolean", "description": "Whether LinkedIn's suggestion control is checked."}
-          }}}
-        }}
-      }},
+      "ViewerSession": {
+        "type": "object",
+        "required": ["authenticated"],
+        "properties": {
+          "authenticated": {"type": "boolean"},
+          "member_id": {"type": "string"},
+          "slug": {"type": "string"},
+          "name": {"type": "string"},
+          "headline": {"type": "string"},
+          "profile_url": {"type": "string", "format": "uri"},
+          "premium": {"type": "boolean"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      },
+      "AuthTokenResponse": {
+        "type": "object",
+        "required": ["token", "token_type", "validated", "expires_at", "account"],
+        "properties": {
+          "token": {"type": "string"},
+          "token_type": {"type": "string", "enum": ["Bearer"]},
+          "validated": {"type": "boolean"},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "account": {"$ref": "#/components/schemas/ViewerSession"}
+        }
+      },
+      "AuthStatusResponse": {
+        "type": "object",
+        "required": ["authenticated", "token_type", "validated"],
+        "properties": {
+          "authenticated": {"type": "boolean"},
+          "token_type": {"type": "string", "enum": ["session", "static"]},
+          "validated": {"type": "boolean"},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "account": {"$ref": "#/components/schemas/ViewerSession"},
+          "login_url": {"type": "string"}
+        }
+      },
+      "AuthLogoutResponse": {
+        "type": "object",
+        "required": ["revoked"],
+        "properties": {
+          "revoked": {"type": "boolean"}
+        }
+      },
+      "Feed": {
+        "type": "object",
+        "required": ["items", "load_status"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/FeedPost"}},
+          "sort": {"type": "string", "enum": ["recent", "top"], "description": "The observed or requested feed sort mode."},
+          "has_more": {"const": true, "description": "Present only if additional cards or an enabled load-more control were observed; omission does not mean the feed is exhausted."},
+          "load_status": {"type": "string", "enum": ["initial", "limit_reached", "budget_reached", "no_more_observed", "no_progress"]}
+        }
+      },
+      "FeedPost": {
+        "type": "object",
+        "required": ["id", "text", "content"],
+        "properties": {
+          "id": {"type": "string", "description": "Opaque card key, not an activity URN or permalink."},
+          "activity_id": {"type": "string", "pattern": "^[1-9][0-9]{0,29}$", "description": "Numeric LinkedIn activity ID when extracted from the card."},
+          "text": {"type": "string", "description": "Rendered card text, including UI labels."},
+          "content": {"type": "string", "description": "Post body when available, otherwise an empty string."},
+          "url": {"type": "string", "format": "uri"},
+          "author": {
+            "type": "object",
+            "required": ["kind", "slug", "name", "url"],
+            "properties": {
+              "kind": {"type": "string", "enum": ["person", "company"]},
+              "slug": {"type": "string"},
+              "name": {"type": "string"},
+              "url": {"type": "string", "format": "uri"}
+            }
+          },
+          "published_label": {"type": "string", "description": "Relative text as shown, not an absolute timestamp."},
+          "hashtags": {"type": "array", "items": {"type": "string"}},
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["type"],
+              "properties": {
+                "type": {"type": "string", "enum": ["image", "video"]},
+                "url": {"type": "string", "format": "uri"},
+                "alt": {"type": "string"}
+              }
+            }
+          },
+          "engagement": {
+            "type": "object",
+            "properties": {
+              "reaction_count": {"type": "integer", "minimum": 0},
+              "comment_count": {"type": "integer", "minimum": 0},
+              "repost_count": {"type": "integer", "minimum": 0}
+            }
+          },
+          "sponsored": {"const": true, "description": "Present when a sponsored label was detected."}
+        }
+      },
+      "PostAuthor": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"},
+          "headline": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "entity_type": {"type": "string", "enum": ["person", "company"]}
+        }
+      },
+      "PostComment": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "id": {"type": "string"},
+          "author_name": {"type": "string"},
+          "author_headline": {"type": "string"},
+          "author_url": {"type": "string", "format": "uri"},
+          "text": {"type": "string"},
+          "published_label": {"type": "string"}
+        }
+      },
+      "PostDetail": {
+        "type": "object",
+        "required": ["id", "url"],
+        "properties": {
+          "id": {"type": "string"},
+          "urn": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "author": {"$ref": "#/components/schemas/PostAuthor"},
+          "text": {"type": "string"},
+          "published_label": {"type": "string"},
+          "reactions_count": {"type": "integer", "minimum": 0},
+          "comments_count": {"type": "integer", "minimum": 0},
+          "reposts_count": {"type": "integer", "minimum": 0},
+          "media_urls": {"type": "array", "maxItems": 30, "items": {"type": "string", "format": "uri"}},
+          "comments": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/PostComment"}}
+        }
+      },
+      "PostCommentsResult": {
+        "type": "object",
+        "required": ["post_id", "url", "comments"],
+        "properties": {
+          "post_id": {"type": "string"},
+          "post_urn": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "total": {"type": "integer", "minimum": 0},
+          "comments": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/PostComment"}}
+        }
+      },
+      "EntityPostItem": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {"type": "string"},
+          "urn": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "author_name": {"type": "string"},
+          "author_url": {"type": "string", "format": "uri"},
+          "text": {"type": "string"},
+          "published_label": {"type": "string"},
+          "reactions_label": {"type": "string"},
+          "comments_label": {"type": "string"}
+        }
+      },
+      "EntityPostsResult": {
+        "type": "object",
+        "required": ["entity_type", "slug", "url", "items"],
+        "properties": {
+          "entity_type": {"type": "string", "enum": ["person", "company"]},
+          "slug": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "empty": {"type": "boolean"},
+          "items": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/EntityPostItem"}}
+        }
+      },
+      "JobResults": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 50, "description": "Search pages and initial recommendations return up to 25 cards; expanded recommendations respect limit.", "items": {"$ref": "#/components/schemas/JobSummary"}},
+          "recommendation_status": {"type": "string", "enum": ["limit_reached", "no_more_observed", "budget_reached"], "description": "Present for recommendation requests with limit. Describes why this scan stopped, not whether all personalized recommendations have been returned."},
+          "sections": {
+            "type": "array",
+            "maxItems": 12,
+            "description": "Visible groups on the recommendations page. IDs reference items in this response; the same ID may occur in several groups.",
+            "items": {
+              "type": "object",
+              "required": ["title", "job_ids"],
+              "properties": {
+                "title": {"type": "string"},
+                "source": {"type": "string", "enum": ["preferences", "profile_match"], "description": "Optional Show all source usable in the listJobs request."},
+                "source_ref": {"type": "string", "description": "Opaque reference to the Show all context observed with this section."},
+                "job_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+              }
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "required": ["page", "has_more"],
+            "properties": {
+              "page": {"type": "integer", "minimum": 1, "maximum": 100},
+              "has_more": {"type": "boolean"},
+              "next_page": {"type": "integer", "minimum": 2, "maximum": 100},
+              "out_of_range": {"const": true, "description": "An explicitly empty page whose offset meets or exceeds LinkedIn's positive, unqualified result total. Omitted when this cannot be established."}
+            }
+          },
+          "search": {
+            "type": "object",
+            "required": ["match_mode"],
+            "properties": {
+              "source": {"type": "string", "enum": ["preferences", "profile_match"], "description": "Present on a recommendation section search."},
+              "source_ref": {"type": "string", "description": "Opaque reference to reuse with the same source on subsequent pages."},
+              "match_mode": {"type": "string", "enum": ["results", "broadened", "no_results"], "description": "Broadened means LinkedIn explicitly showed alternatives to exact matches. Results does not guarantee strict filtering."},
+              "result_count": {"type": "integer", "minimum": 0},
+              "result_count_qualifier": {"$ref": "#/components/schemas/CountQualifier"},
+              "location_label": {"type": "string"},
+              "result_count_label": {"type": "string", "description": "Localized result total as displayed by LinkedIn."},
+              "notice": {"type": "string", "description": "Upstream broadened-search or empty-result message when displayed."},
+              "selected_job_id": {"type": "string", "description": "ID selected in LinkedIn's results pane when navigation exposes it."},
+              "suggested_facets": {
+                "type": "array",
+                "maxItems": 12,
+                "description": "Recognized dynamic suggestions in toolbar order. Omitted when unavailable.",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "label", "selected"],
+                  "properties": {
+                    "id": {"type": "string", "pattern": "^(228001|230001):[1-9][0-9]{0,11}$", "description": "Reuse this identifier as returned; do not derive it from a label."},
+                    "label": {"type": "string", "description": "Localized suggestion label."},
+                    "selected": {"type": "boolean", "description": "Whether LinkedIn's suggestion control is checked."}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "JobTrackerResults": {
+        "type": "object",
+        "required": ["stage", "page", "url", "empty", "items"],
+        "properties": {
+          "stage": {"type": "string", "enum": ["applied", "saved", "interview", "archived"]},
+          "page": {"type": "integer", "minimum": 1, "maximum": 20},
+          "url": {"type": "string", "format": "uri"},
+          "empty": {"type": "boolean"},
+          "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/JobTrackerItem"}}
+        }
+      },
+      "JobTrackerItem": {
+        "type": "object",
+        "required": ["id", "title", "url"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "company": {"type": "string"},
+          "location": {"type": "string"},
+          "status_label": {"type": "string"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      },
       "Workplace": {"type": "string", "enum": ["remote", "hybrid", "onsite"]},
       "CountQualifier": {"type": "string", "enum": ["exact", "more_than", "at_least"]},
-      "JobLocations": {"type": "object", "required": ["items", "status"], "properties": {
-        "status": {"type": "string", "enum": ["suggestions", "no_suggestions_observed"]},
-        "items": {"type": "array", "maxItems": 15, "items": {"type": "object", "required": ["id", "name"], "properties": {
-          "id": {"type": "string"}, "name": {"type": "string"}
-        }}}
-      }},
-      "JobCompanies": {"type": "object", "required": ["items", "status"], "properties": {
-        "status": {"type": "string", "enum": ["suggestions", "no_suggestions_observed"]},
-        "items": {"type": "array", "maxItems": 15, "items": {"type": "object", "required": ["id", "name"], "properties": {
-          "id": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"}, "name": {"type": "string"}, "industry": {"type": "string"}
-        }}}
-      }},
-      "JobSummary": {"type": "object", "required": ["id", "title", "company", "location", "url"], "properties": {
-        "id": {"type": "string"}, "title": {"type": "string"}, "company": {"type": "string"}, "location": {"type": "string"}, "url": {"type": "string", "format": "uri"},
-        "workplace": {"$ref": "#/components/schemas/Workplace"}, "posted_label": {"type": "string"},
-        "compensation_label": {"type": "string", "description": "Recognized compensation text shown on the card; not a normalized salary."},
-        "benefits_label": {"type": "string", "description": "Recognized benefits text shown on the card, which may be a summary."},
-        "network_label": {"type": "string", "description": "Recognized viewer-specific network label, such as alumni working at the company."},
-        "verified": {"const": true}, "promoted": {"const": true}, "viewed": {"const": true}, "saved": {"const": true}, "easy_apply": {"const": true},
-        "signals": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["early_applicant", "actively_reviewing"]}}
-      }},
-      "Job": {"type": "object", "required": ["id", "title", "company", "url", "description"], "properties": {
-        "id": {"type": "string"}, "title": {"type": "string"}, "company": {"type": "string"}, "url": {"type": "string", "format": "uri"}, "description": {"type": "string"},
-        "description_blocks": {"type": "array", "minItems": 1, "maxItems": 128, "description": "Recognized plain-text paragraphs, headings, and flat lists in source order. Omitted when the structure is unavailable or unsupported; use description as the fallback.", "items": {"oneOf": [
-          {"type": "object", "required": ["kind", "text"], "properties": {"kind": {"enum": ["paragraph", "heading"]}, "text": {"type": "string"}}},
-          {"type": "object", "required": ["kind", "ordered", "items"], "properties": {"kind": {"const": "list"}, "ordered": {"type": "boolean"}, "items": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"type": "string"}}}}
-        ]}},
-        "company_slug": {"type": "string"}, "location": {"type": "string"}, "posted_label": {"type": "string"},
-        "workplace": {"$ref": "#/components/schemas/Workplace"},
-        "employment_type": {"type": "string", "enum": ["full_time", "part_time", "contract", "internship", "volunteer", "temporary"]},
-        "apply_method": {"type": "string", "enum": ["external", "easy_apply"]},
-        "application_status": {"type": "string", "enum": ["open", "closed"]},
-        "compensation_label": {"type": "string", "description": "Recognized compensation text shown in the job header, not a normalized salary."},
-        "similar_job_alert_enabled": {"type": "boolean", "description": "State read from the visible similar-jobs alert switch. Omitted when the switch or its state cannot be identified. This API does not change it."},
-        "application_activity": {"type": "object", "required": ["kind", "count", "qualifier"], "properties": {
-          "kind": {"type": "string", "enum": ["apply_clicks", "applications"]}, "count": {"type": "integer", "minimum": 0},
-          "qualifier": {"$ref": "#/components/schemas/CountQualifier"}
-        }},
-        "viewer_application": {"type": "object", "required": ["status"], "properties": {
-          "status": {"const": "submitted"}, "submitted_label": {"type": "string"}
-        }},
-        "verified": {"const": true}, "promoted": {"const": true}, "saved": {"type": "boolean"},
-        "related_jobs": {"type": "array", "maxItems": 12, "items": {"$ref": "#/components/schemas/JobSummary"}}
-      }},
-      "Profile": {"type": "object", "required": ["slug", "url", "name"], "properties": {
-        "slug": {"type": "string"}, "url": {"type": "string", "format": "uri"}, "name": {"type": "string"},
-        "pronouns": {"type": "string"},
-        "verified": {"const": true, "description": "Present and true when LinkedIn displays a verification badge on the profile top card."},
-        "premium": {"const": true, "description": "Present and true when LinkedIn displays a Premium badge on the profile top card."},
-        "top_voice": {"const": true, "description": "Present and true when LinkedIn displays a Top Voice badge on the profile top card."},
-        "connection_degree": {"type": "string", "description": "Connection degree label as shown (for example 1st, 2nd, 3rd+)."},
-        "headline": {"type": "string"}, "location": {"type": "string"},
-        "profile_image_url": {"type": "string", "format": "uri"},
-        "background_image_url": {"type": "string", "format": "uri"},
-        "followers_label": {"type": "string", "description": "Localized follower count label as displayed."},
-        "followers_count": {"type": "integer", "minimum": 0, "description": "Exact follower count when displayed without abbreviation."},
-        "connections_label": {"type": "string", "description": "Localized connection count label as displayed."},
-        "current_company_label": {"type": "string"},
-        "education_label": {"type": "string"},
-        "website": {"type": "string", "format": "uri"},
-        "open_to_work": {"const": true, "description": "Present and true when an Open to Work marker is visible on the top card."},
-        "hiring": {"const": true, "description": "Present and true when a Hiring marker is visible on the top card."},
-        "about": {"type": "string"},
-        "top_skills": {"type": "array", "maxItems": 20, "items": {"type": "string"}},
-        "featured": {"type": "array", "maxItems": 15, "items": {"$ref": "#/components/schemas/ProfileFeaturedItem"}},
-        "activity": {"type": "array", "maxItems": 10, "items": {"$ref": "#/components/schemas/ProfileActivityItem"}},
-        "experience": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ProfileExperience"}},
-        "education": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileEducation"}},
-        "certifications": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ProfileCertification"}},
-        "skills": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ProfileSkill"}},
-        "languages": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileLanguage"}},
-        "projects": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileProject"}},
-        "volunteering": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileVolunteering"}},
-        "publications": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfilePublication"}},
-        "honors": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileHonor"}},
-        "recommendations": {"type": "array", "maxItems": 20, "items": {"$ref": "#/components/schemas/ProfileRecommendation"}},
-        "interests": {"type": "array", "maxItems": 20, "items": {"$ref": "#/components/schemas/ProfileInterest"}}
-      }},
-      "ProfileFeaturedItem": {"type": "object", "properties": {
-        "title": {"type": "string"}, "type": {"type": "string"}, "url": {"type": "string", "format": "uri"}
-      }},
-      "ProfileActivityItem": {"type": "object", "properties": {
-        "url": {"type": "string", "format": "uri"}, "published_label": {"type": "string"}, "text": {"type": "string"},
-        "author_name": {"type": "string"}, "author_slug": {"type": "string"}
-      }},
-      "ProfileExperience": {"type": "object", "required": ["title"], "properties": {
-        "title": {"type": "string"}, "company": {"type": "string"}, "company_url": {"type": "string", "format": "uri"},
-        "company_slug": {"type": "string"}, "employment_type": {"type": "string"}, "date_range": {"type": "string"},
-        "duration": {"type": "string"}, "location": {"type": "string"}, "description": {"type": "string"},
-        "current": {"const": true}
-      }},
-      "ProfileEducation": {"type": "object", "required": ["school"], "properties": {
-        "school": {"type": "string"}, "school_url": {"type": "string", "format": "uri"}, "school_slug": {"type": "string"},
-        "degree": {"type": "string"}, "date_range": {"type": "string"}, "description": {"type": "string"}
-      }},
-      "ProfileCertification": {"type": "object", "required": ["name"], "properties": {
-        "name": {"type": "string"}, "issuer": {"type": "string"}, "issue_date": {"type": "string"},
-        "credential_id": {"type": "string"}, "credential_url": {"type": "string", "format": "uri"}
-      }},
-      "ProfileSkill": {"type": "object", "required": ["name"], "properties": {
-        "name": {"type": "string"}, "endorsements_label": {"type": "string"}
-      }},
-      "ProfileLanguage": {"type": "object", "required": ["name"], "properties": {
-        "name": {"type": "string"}, "proficiency": {"type": "string"}
-      }},
-      "ProfileProject": {"type": "object", "required": ["title"], "properties": {
-        "title": {"type": "string"}, "date_range": {"type": "string"}, "description": {"type": "string"},
-        "url": {"type": "string", "format": "uri"}
-      }},
-      "ProfileVolunteering": {"type": "object", "required": ["role"], "properties": {
-        "role": {"type": "string"}, "organization": {"type": "string"}, "date_range": {"type": "string"},
-        "cause": {"type": "string"}, "description": {"type": "string"}
-      }},
-      "ProfilePublication": {"type": "object", "required": ["title"], "properties": {
-        "title": {"type": "string"}, "publisher": {"type": "string"}, "date": {"type": "string"},
-        "description": {"type": "string"}, "url": {"type": "string", "format": "uri"}
-      }},
-      "ProfileHonor": {"type": "object", "required": ["title"], "properties": {
-        "title": {"type": "string"}, "issuer": {"type": "string"}, "date": {"type": "string"}, "description": {"type": "string"}
-      }},
-      "ProfileRecommendation": {"type": "object", "required": ["author_name", "author_slug", "author_url"], "properties": {
-        "author_name": {"type": "string"}, "author_slug": {"type": "string"}, "author_url": {"type": "string", "format": "uri"},
-        "author_headline": {"type": "string"}, "relationship": {"type": "string"}, "text": {"type": "string"}
-      }},
-      "ProfileInterest": {"type": "object", "required": ["name", "kind", "slug", "url"], "properties": {
-        "name": {"type": "string"},
-        "kind": {"type": "string", "enum": ["person", "company", "school", "group", "newsletter"]},
-        "slug": {"type": "string"}, "url": {"type": "string", "format": "uri"},
-        "headline": {"type": "string"}, "followers_label": {"type": "string"}
-      }},
-      "Company": {"type": "object", "required": ["slug", "url", "name"], "properties": {
-        "slug": {"type": "string"}, "url": {"type": "string", "format": "uri"}, "name": {"type": "string"},
-        "id": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$", "description": "Numeric LinkedIn organization ID when exposed by the page."},
-        "tagline": {"type": "string"}, "description": {"type": "string"},
-        "website": {"type": "string", "format": "uri"}, "phone": {"type": "string"}, "industry": {"type": "string"}, "company_size": {"type": "string"},
-        "associated_members_count": {"type": "integer", "minimum": 0, "description": "Exact associated members count when displayed without abbreviation."},
-        "associated_members_label": {"type": "string", "description": "Localized associated members label as displayed in Overview."},
-        "followers_count": {"type": "integer", "minimum": 0, "description": "Exact follower count when available from LinkedIn."},
-        "followers_label": {"type": "string", "description": "Localized follower count label as displayed in the top card."},
-        "employees_label": {"type": "string", "description": "Localized employee count label as displayed in the top card."},
-        "headquarters": {"type": "string"}, "founded": {"type": "string"}, "company_type": {"type": "string"}, "specialties": {"type": "string"},
-        "verified": {"const": true, "description": "Present and true when LinkedIn displays a verified badge or verified page entry."},
-        "verified_page": {"type": "string", "description": "Verification metadata shown in the Overview details."},
-        "premium": {"const": true, "description": "Present and true when LinkedIn displays a Premium badge on the company page."},
-        "logo_url": {"type": "string", "format": "uri"}, "cover_image_url": {"type": "string", "format": "uri"},
-        "highlights": {"type": "array", "maxItems": 10, "items": {"type": "string"}},
-        "workplace_policy": {"$ref": "#/components/schemas/CompanyWorkplacePolicy"},
-        "commitments": {"type": "array", "maxItems": 10, "items": {"$ref": "#/components/schemas/CompanyCommitment"}},
-        "locations_count": {"type": "integer", "minimum": 0},
-        "locations": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/CompanyLocation"}},
-        "affiliated_pages": {"type": "array", "maxItems": 15, "items": {"$ref": "#/components/schemas/CompanyRelatedPage"}},
-        "similar_pages": {"type": "array", "maxItems": 15, "items": {"$ref": "#/components/schemas/CompanyRelatedPage"}}
-      }},
-      "CompanyWorkplacePolicy": {"type": "object", "required": ["title"], "properties": {
-        "title": {"type": "string"}, "description": {"type": "string"}, "default_presence": {"type": "string"},
-        "benefits": {"type": "array", "maxItems": 20, "items": {"type": "string"}}
-      }},
-      "CompanyCommitment": {"type": "object", "required": ["title"], "properties": {
-        "title": {"type": "string"}, "description": {"type": "string"}
-      }},
-      "CompanyLocation": {"type": "object", "properties": {
-        "label": {"type": "string"}, "address": {"type": "string"}, "is_headquarters": {"const": true},
-        "map_url": {"type": "string", "format": "uri"}
-      }},
-      "CompanyRelatedPage": {"type": "object", "required": ["slug", "url", "name"], "properties": {
-        "slug": {"type": "string"}, "url": {"type": "string", "format": "uri"}, "name": {"type": "string"},
-        "industry": {"type": "string"}, "followers_label": {"type": "string"}
-      }},
-      "Error": {"type": "object", "required": ["error"], "properties": {
-        "error": {"type": "object", "required": ["code", "message"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}}}
-      }}
+      "JobLocations": {
+        "type": "object",
+        "required": ["items", "status"],
+        "properties": {
+          "status": {"type": "string", "enum": ["suggestions", "no_suggestions_observed"]},
+          "items": {
+            "type": "array",
+            "maxItems": 15,
+            "items": {
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": {"id": {"type": "string"}, "name": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "JobCompanies": {
+        "type": "object",
+        "required": ["items", "status"],
+        "properties": {
+          "status": {"type": "string", "enum": ["suggestions", "no_suggestions_observed"]},
+          "items": {
+            "type": "array",
+            "maxItems": 15,
+            "items": {
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": {
+                "id": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
+                "name": {"type": "string"},
+                "industry": {"type": "string"}
+              }
+            }
+          }
+        }
+      },
+      "SearchResultIdentity": {
+        "type": "object",
+        "required": ["name", "slug", "url"],
+        "properties": {
+          "name": {"type": "string"},
+          "slug": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,99}$"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      },
+      "PeopleSearchResults": {
+        "type": "object",
+        "required": ["query", "items", "empty", "page", "has_next"],
+        "properties": {
+          "query": {"type": "string"},
+          "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/SearchResultIdentity"}},
+          "empty": {"type": "boolean"},
+          "page": {"type": "integer", "minimum": 1, "maximum": 100},
+          "has_next": {"type": "boolean"},
+          "current_company_id": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$", "description": "Current-company filter confirmed in the final LinkedIn URL."},
+          "geo_id": {"type": "string", "pattern": "^[1-9][0-9]{0,11}$", "description": "Location filter confirmed in the final LinkedIn URL."}
+        }
+      },
+      "CompanySearchResults": {
+        "type": "object",
+        "required": ["query", "items", "empty", "page", "has_next"],
+        "properties": {
+          "query": {"type": "string"},
+          "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/SearchResultIdentity"}},
+          "empty": {"type": "boolean"},
+          "page": {"type": "integer", "minimum": 1, "maximum": 100},
+          "has_next": {"type": "boolean"}
+        }
+      },
+      "VerticalSearchItem": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "slug": {"type": "string"},
+          "entity_type": {"type": "string"},
+          "title": {"type": "string"},
+          "subtitle": {"type": "string"},
+          "summary": {"type": "string"},
+          "author_name": {"type": "string"},
+          "author_url": {"type": "string", "format": "uri"},
+          "text": {"type": "string"},
+          "published_label": {"type": "string"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      },
+      "VerticalSearchResults": {
+        "type": "object",
+        "required": ["vertical", "query", "page", "url", "empty", "has_next", "has_previous", "items"],
+        "properties": {
+          "vertical": {"type": "string", "enum": ["posts", "schools", "groups", "events", "all"]},
+          "query": {"type": "string"},
+          "page": {"type": "integer", "minimum": 1, "maximum": 100},
+          "url": {"type": "string", "format": "uri"},
+          "empty": {"type": "boolean"},
+          "has_next": {"type": "boolean"},
+          "has_previous": {"type": "boolean"},
+          "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/VerticalSearchItem"}}
+        }
+      },
+      "JobSummary": {
+        "type": "object",
+        "required": ["id", "title", "company", "location", "url"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "company": {"type": "string"},
+          "location": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "workplace": {"$ref": "#/components/schemas/Workplace"},
+          "posted_label": {"type": "string"},
+          "compensation_label": {"type": "string", "description": "Recognized compensation text shown on the card; not a normalized salary."},
+          "benefits_label": {"type": "string", "description": "Recognized benefits text shown on the card, which may be a summary."},
+          "verified": {"const": true},
+          "promoted": {"const": true},
+          "easy_apply": {"const": true},
+          "signals": {"type": "array", "uniqueItems": true, "items": {"type": "string", "enum": ["early_applicant", "actively_reviewing"]}}
+        }
+      },
+      "Job": {
+        "type": "object",
+        "required": ["id", "title", "company", "url", "description"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": "string"},
+          "company": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "description": {"type": "string"},
+          "description_blocks": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 128,
+            "description": "Recognized plain-text paragraphs, headings, and flat lists in source order. Omitted when the structure is unavailable or unsupported; use description as the fallback.",
+            "items": {
+              "oneOf": [
+                {"type": "object", "required": ["kind", "text"], "properties": {"kind": {"enum": ["paragraph", "heading"]}, "text": {"type": "string"}}},
+                {"type": "object", "required": ["kind", "ordered", "items"], "properties": {"kind": {"const": "list"}, "ordered": {"type": "boolean"}, "items": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"type": "string"}}}}
+              ]
+            }
+          },
+          "company_slug": {"type": "string"},
+          "location": {"type": "string"},
+          "posted_label": {"type": "string"},
+          "workplace": {"$ref": "#/components/schemas/Workplace"},
+          "employment_type": {"type": "string", "enum": ["full_time", "part_time", "contract", "internship", "volunteer", "temporary"]},
+          "apply_method": {"type": "string", "enum": ["external", "easy_apply"]},
+          "application_status": {"type": "string", "enum": ["open", "closed"]},
+          "compensation_label": {"type": "string", "description": "Recognized compensation text shown in the job header, not a normalized salary."},
+          "application_activity": {
+            "type": "object",
+            "required": ["kind", "count", "qualifier"],
+            "properties": {
+              "kind": {"type": "string", "enum": ["apply_clicks", "applications"]},
+              "count": {"type": "integer", "minimum": 0},
+              "qualifier": {"$ref": "#/components/schemas/CountQualifier"}
+            }
+          },
+          "verified": {"const": true},
+          "promoted": {"const": true},
+          "related_jobs": {"type": "array", "maxItems": 12, "items": {"$ref": "#/components/schemas/JobSummary"}}
+        }
+      },
+      "Profile": {
+        "type": "object",
+        "required": ["slug", "url", "name"],
+        "properties": {
+          "slug": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "name": {"type": "string"},
+          "pronouns": {"type": "string"},
+          "verified": {"const": true, "description": "Present and true when LinkedIn displays a verification badge on the profile top card."},
+          "premium": {"const": true, "description": "Present and true when LinkedIn displays a Premium badge on the profile top card."},
+          "top_voice": {"const": true, "description": "Present and true when LinkedIn displays a Top Voice badge on the profile top card."},
+          "headline": {"type": "string"},
+          "location": {"type": "string"},
+          "profile_image_url": {"type": "string", "format": "uri"},
+          "background_image_url": {"type": "string", "format": "uri"},
+          "followers_label": {"type": "string", "description": "Localized follower count label as displayed."},
+          "followers_count": {"type": "integer", "minimum": 0, "description": "Exact follower count when displayed without abbreviation."},
+          "connections_label": {"type": "string", "description": "Localized connection count label as displayed."},
+          "current_company_label": {"type": "string"},
+          "education_label": {"type": "string"},
+          "website": {"type": "string", "format": "uri"},
+          "open_to_work": {"const": true, "description": "Present and true when an Open to Work marker is visible on the top card."},
+          "hiring": {"const": true, "description": "Present and true when a Hiring marker is visible on the top card."},
+          "about": {"type": "string"},
+          "top_skills": {"type": "array", "maxItems": 20, "items": {"type": "string"}},
+          "featured": {"type": "array", "maxItems": 15, "items": {"$ref": "#/components/schemas/ProfileFeaturedItem"}},
+          "activity": {"type": "array", "maxItems": 10, "items": {"$ref": "#/components/schemas/ProfileActivityItem"}},
+          "experience": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ProfileExperience"}},
+          "education": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileEducation"}},
+          "certifications": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ProfileCertification"}},
+          "skills": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ProfileSkill"}},
+          "languages": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileLanguage"}},
+          "projects": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileProject"}},
+          "volunteering": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileVolunteering"}},
+          "publications": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfilePublication"}},
+          "honors": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileHonor"}},
+          "recommendations": {"type": "array", "maxItems": 20, "items": {"$ref": "#/components/schemas/ProfileRecommendation"}},
+          "interests": {"type": "array", "maxItems": 20, "items": {"$ref": "#/components/schemas/ProfileInterest"}},
+          "details_sections_available": {"type": "array", "maxItems": 7, "uniqueItems": true, "description": "Detail-section links observed on the profile; their presence means the corresponding inline lists may be truncated.", "items": {"type": "string", "enum": ["experience", "education", "skills", "certifications", "projects", "recommendations", "interests"]}},
+          "lists_may_be_truncated": {"const": true, "description": "Present when detail links indicate that inline lists may be incomplete. Absence does not guarantee completeness."}
+        }
+      },
+      "ProfileFeaturedItem": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string"},
+          "type": {"type": "string"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      },
+      "ProfileActivityItem": {
+        "type": "object",
+        "properties": {
+          "url": {"type": "string", "format": "uri"},
+          "published_label": {"type": "string"},
+          "text": {"type": "string"},
+          "author_name": {"type": "string"},
+          "author_slug": {"type": "string"}
+        }
+      },
+      "ProfileExperience": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {"type": "string"},
+          "company": {"type": "string"},
+          "company_url": {"type": "string", "format": "uri"},
+          "company_slug": {"type": "string"},
+          "employment_type": {"type": "string"},
+          "date_range": {"type": "string"},
+          "duration": {"type": "string"},
+          "location": {"type": "string"},
+          "description": {"type": "string"},
+          "current": {"const": true}
+        }
+      },
+      "ProfileEducation": {
+        "type": "object",
+        "required": ["school"],
+        "properties": {
+          "school": {"type": "string"},
+          "school_url": {"type": "string", "format": "uri"},
+          "school_slug": {"type": "string"},
+          "degree": {"type": "string"},
+          "date_range": {"type": "string"},
+          "description": {"type": "string"}
+        }
+      },
+      "ProfileCertification": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"},
+          "issuer": {"type": "string"},
+          "issue_date": {"type": "string"},
+          "credential_id": {"type": "string"},
+          "credential_url": {"type": "string", "format": "uri"}
+        }
+      },
+      "ProfileSkill": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"},
+          "endorsements_label": {"type": "string"}
+        }
+      },
+      "ProfileLanguage": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"},
+          "proficiency": {"type": "string"}
+        }
+      },
+      "ProfileProject": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {"type": "string"},
+          "date_range": {"type": "string"},
+          "description": {"type": "string"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      },
+      "ProfileVolunteering": {
+        "type": "object",
+        "required": ["role"],
+        "properties": {
+          "role": {"type": "string"},
+          "organization": {"type": "string"},
+          "date_range": {"type": "string"},
+          "cause": {"type": "string"},
+          "description": {"type": "string"}
+        }
+      },
+      "ProfilePublication": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {"type": "string"},
+          "publisher": {"type": "string"},
+          "date": {"type": "string"},
+          "description": {"type": "string"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      },
+      "ProfileHonor": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {"type": "string"},
+          "issuer": {"type": "string"},
+          "date": {"type": "string"},
+          "description": {"type": "string"}
+        }
+      },
+      "ProfileRecommendation": {
+        "type": "object",
+        "required": ["author_name", "author_slug", "author_url"],
+        "properties": {
+          "author_name": {"type": "string"},
+          "author_slug": {"type": "string"},
+          "author_url": {"type": "string", "format": "uri"},
+          "author_headline": {"type": "string"},
+          "relationship": {"type": "string"},
+          "text": {"type": "string"}
+        }
+      },
+      "ProfileInterest": {
+        "type": "object",
+        "required": ["name", "kind", "slug", "url"],
+        "properties": {
+          "name": {"type": "string"},
+          "kind": {"type": "string", "enum": ["person", "company", "school", "group", "newsletter"]},
+          "slug": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "headline": {"type": "string"},
+          "followers_label": {"type": "string"}
+        }
+      },
+      "ProfileContactInfo": {
+        "type": "object",
+        "required": ["slug", "url"],
+        "properties": {
+          "slug": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "profile_url": {"type": "string", "format": "uri"},
+          "email": {"type": "string"},
+          "phone": {"type": "string"},
+          "im": {"type": "string"},
+          "address": {"type": "string"},
+          "birthday": {"type": "string"},
+          "connected_since": {"type": "string"},
+          "websites": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileContactLink"}},
+          "handles": {"type": "array", "maxItems": 20, "items": {"type": "string"}},
+          "sections": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileContactSection"}}
+        }
+      },
+      "ProfileContactLink": {
+        "type": "object",
+        "required": ["url"],
+        "properties": {
+          "url": {"type": "string", "format": "uri"},
+          "label": {"type": "string"}
+        }
+      },
+      "ProfileContactSection": {
+        "type": "object",
+        "required": ["heading"],
+        "properties": {
+          "heading": {"type": "string"},
+          "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ProfileContactItem"}}
+        }
+      },
+      "ProfileContactItem": {
+        "type": "object",
+        "properties": {
+          "text": {"type": "string"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      },
+      "Company": {
+        "type": "object",
+        "required": ["slug", "url", "name"],
+        "properties": {
+          "slug": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "name": {"type": "string"},
+          "id": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$", "description": "Numeric LinkedIn organization ID when exposed by the page."},
+          "tagline": {"type": "string"},
+          "ranking_label": {"type": "string"},
+          "description": {"type": "string"},
+          "website": {"type": "string", "format": "uri"},
+          "phone": {"type": "string"},
+          "industry": {"type": "string"},
+          "company_size": {"type": "string"},
+          "associated_members_count": {"type": "integer", "minimum": 0, "description": "Exact associated members count when displayed without abbreviation."},
+          "associated_members_label": {"type": "string", "description": "Localized associated members label as displayed in Overview."},
+          "followers_count": {"type": "integer", "minimum": 0, "description": "Exact follower count when available from LinkedIn."},
+          "followers_label": {"type": "string", "description": "Localized follower count label as displayed in the top card."},
+          "employees_label": {"type": "string", "description": "Localized employee count label as displayed in the top card."},
+          "headquarters": {"type": "string"},
+          "founded": {"type": "string"},
+          "company_type": {"type": "string"},
+          "specialties": {"type": "string"},
+          "verified": {"const": true, "description": "Present and true when LinkedIn displays a verified badge or verified page entry."},
+          "verified_page": {"type": "string", "description": "Verification metadata shown in the Overview details."},
+          "premium": {"const": true, "description": "Present and true when LinkedIn displays a Premium badge on the company page."},
+          "logo_url": {"type": "string", "format": "uri"},
+          "cover_image_url": {"type": "string", "format": "uri"},
+          "highlights": {"type": "array", "maxItems": 10, "items": {"type": "string"}},
+          "workplace_policy": {"$ref": "#/components/schemas/CompanyWorkplacePolicy"},
+          "commitments": {"type": "array", "maxItems": 10, "items": {"$ref": "#/components/schemas/CompanyCommitment"}},
+          "locations_count": {"type": "integer", "minimum": 0},
+          "locations_may_be_truncated": {"const": true, "description": "Present only when the extractor has evidence that the locations list may be truncated. If absent, completeness is unknown; absence does not mean the list is complete."},
+          "locations": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/CompanyLocation"}},
+          "affiliated_pages": {"type": "array", "maxItems": 15, "items": {"$ref": "#/components/schemas/CompanyRelatedPage"}},
+          "similar_pages": {"type": "array", "maxItems": 15, "items": {"$ref": "#/components/schemas/CompanyRelatedPage"}}
+        }
+      },
+      "CompanyWorkplacePolicy": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {"type": "string"},
+          "description": {"type": "string"},
+          "default_presence": {"type": "string"},
+          "benefits": {"type": "array", "maxItems": 20, "items": {"type": "string"}}
+        }
+      },
+      "CompanyPageJobs": {
+        "type": "object",
+        "required": ["source", "partial", "company_scope_guaranteed", "page", "items"],
+        "properties": {
+          "source": {"const": "company_page"},
+          "partial": {"const": true},
+          "company_scope_guaranteed": {"const": false},
+          "page": {"type": "integer", "minimum": 1, "maximum": 9},
+          "cards_without_id": {"type": "integer", "minimum": 1},
+          "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/CompanyPageJob"}}
+        }
+      },
+      "CompanyPageJob": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {"type": "string"},
+          "company": {"type": "string"},
+          "location": {"type": "string"},
+          "id": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
+          "url": {"type": "string", "format": "uri"}
+        }
+      },
+      "CompanyPeopleResults": {
+        "type": "object",
+        "required": ["slug", "url", "people"],
+        "properties": {
+          "slug": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "query": {"type": "string"},
+          "associated_members_count": {"type": "integer", "minimum": 0},
+          "associated_members_label": {"type": "string"},
+          "insights": {"type": "array", "maxItems": 20, "items": {"$ref": "#/components/schemas/CompanyPeopleInsight"}},
+          "people": {"type": "array", "maxItems": 200, "items": {"$ref": "#/components/schemas/CompanyPersonCard"}}
+        }
+      },
+      "CompanyPersonCard": {
+        "type": "object",
+        "required": ["name", "slug", "profile_url"],
+        "properties": {
+          "name": {"type": "string"},
+          "headline": {"type": "string"},
+          "slug": {"type": "string"},
+          "profile_url": {"type": "string", "format": "uri"},
+          "location": {"type": "string"}
+        }
+      },
+      "CompanyPeopleInsight": {
+        "type": "object",
+        "required": ["category"],
+        "properties": {
+          "category": {"type": "string"},
+          "entries": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/CompanyPeopleInsightEntry"}}
+        }
+      },
+      "CompanyPeopleInsightEntry": {
+        "type": "object",
+        "required": ["label", "count"],
+        "properties": {
+          "label": {"type": "string"},
+          "count": {"type": "integer", "minimum": 0}
+        }
+      },
+      "CompanyCommitment": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {"type": "string"},
+          "description": {"type": "string"},
+          "resources": {"type": "array", "maxItems": 10, "items": {"$ref": "#/components/schemas/CompanyCommitmentResource"}}
+        }
+      },
+      "CompanyCommitmentResource": {
+        "type": "object",
+        "required": ["title", "url"],
+        "properties": {
+          "title": {"type": "string"},
+          "url": {"type": "string", "format": "uri", "description": "HTTP(S) URL without credentials. Literal private, loopback, link-local, unspecified, or multicast IP addresses and localhost, .local, or .internal hosts are filtered. DNS is not resolved, so the final destination of hostnames is not verified. Wayfarer does not request these URLs."},
+          "description": {"type": "string"}
+        }
+      },
+      "ProfileDetails": {
+        "type": "object",
+        "required": ["slug", "section", "entries", "partial", "completeness"],
+        "properties": {
+          "slug": {"type": "string"},
+          "section": {
+            "type": "string",
+            "enum": [
+              "experience",
+              "education",
+              "skills",
+              "certifications",
+              "projects",
+              "recommendations",
+              "interests",
+              "languages",
+              "volunteering",
+              "volunteering-experiences",
+              "publications",
+              "honors",
+              "courses",
+              "organizations",
+              "patents",
+              "test-scores",
+              "causes"
+            ]
+          },
+          "entries": {"type": "array", "maxItems": 200, "items": {"$ref": "#/components/schemas/ProfileDetailEntry"}},
+          "partial": {"const": true, "description": "Always true: the source DOM has no verified end-of-list signal."},
+          "completeness": {"const": "unknown"},
+          "load_incomplete": {"const": true, "description": "Present when no visible rows were found, the bounded scroll budget ended with more content remaining, or the 200-entry cap was reached. This does not imply the list is empty."}
+        }
+      },
+      "ProfileDetailEntry": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": {"type": "string", "maxLength": 8000},
+          "links": {"type": "array", "maxItems": 30, "items": {"$ref": "#/components/schemas/ProfileDetailLink"}}
+        }
+      },
+      "ProfileDetailLink": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": {"type": "string", "maxLength": 500},
+          "url": {"type": "string", "format": "uri", "description": "Credentials, query strings, and fragments are omitted."}
+        }
+      },
+      "CompanyLocation": {
+        "type": "object",
+        "properties": {
+          "label": {"type": "string"},
+          "address": {"type": "string"},
+          "is_headquarters": {"const": true},
+          "map_url": {"type": "string", "format": "uri"}
+        }
+      },
+      "CompanyRelatedPage": {
+        "type": "object",
+        "required": ["slug", "url", "name"],
+        "properties": {
+          "slug": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "name": {"type": "string"},
+          "industry": {"type": "string"},
+          "followers_label": {"type": "string"}
+        }
+      },
+      "NotificationItem": {
+        "type": "object",
+        "required": ["id", "text"],
+        "properties": {
+          "id": {"type": "string"},
+          "text": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "time_label": {"type": "string"},
+          "unread": {"type": "boolean"}
+        }
+      },
+      "NotificationsResult": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/NotificationItem"}},
+          "empty": {"type": "boolean"}
+        }
+      },
+      "ConnectionItem": {
+        "type": "object",
+        "required": ["slug", "name", "profile_url"],
+        "properties": {
+          "slug": {"type": "string"},
+          "name": {"type": "string"},
+          "headline": {"type": "string"},
+          "connected_label": {"type": "string"},
+          "profile_url": {"type": "string", "format": "uri"}
+        }
+      },
+      "ConnectionsResult": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ConnectionItem"}},
+          "empty": {"type": "boolean"}
+        }
+      },
+      "InvitationItem": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {"type": "string"},
+          "slug": {"type": "string"},
+          "name": {"type": "string"},
+          "headline": {"type": "string"},
+          "message": {"type": "string"},
+          "sent_label": {"type": "string"},
+          "profile_url": {"type": "string", "format": "uri"}
+        }
+      },
+      "InvitationsResult": {
+        "type": "object",
+        "required": ["direction", "items"],
+        "properties": {
+          "direction": {"type": "string", "enum": ["received", "sent"]},
+          "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/InvitationItem"}},
+          "empty": {"type": "boolean"}
+        }
+      },
+      "ConversationItem": {
+        "type": "object",
+        "required": ["id", "participants"],
+        "properties": {
+          "id": {"type": "string"},
+          "participants": {"type": "string"},
+          "timestamp_label": {"type": "string"},
+          "snippet": {"type": "string"},
+          "unread": {"type": "boolean"}
+        }
+      },
+      "ConversationsResult": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ConversationItem"}},
+          "empty": {"type": "boolean"}
+        }
+      },
+      "School": {
+        "type": "object",
+        "required": ["slug", "url", "name"],
+        "properties": {
+          "slug": {"type": "string"},
+          "url": {"type": "string", "format": "uri"},
+          "name": {"type": "string"},
+          "tagline": {"type": "string"},
+          "website": {"type": "string", "format": "uri"},
+          "industry": {"type": "string"},
+          "size": {"type": "string"},
+          "headquarters": {"type": "string"},
+          "founded": {"type": "string"},
+          "specialties": {"type": "string"},
+          "alumni_count": {"type": "integer", "minimum": 0},
+          "followers_label": {"type": "string"},
+          "description": {"type": "string"},
+          "logo_url": {"type": "string", "format": "uri"}
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": {"type": "string"},
+              "message": {"type": "string"},
+              "login_url": {"type": "string"}
+            }
+          }
+        }
+      }
     }
   }
 }

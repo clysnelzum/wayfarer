@@ -16,13 +16,15 @@ import (
 )
 
 type stub struct {
-	query         linkedin.JobQuery
-	feedLimit     int
-	locationQuery string
-	companyQuery  string
-	err           error
-	panicVal      any
-	calls         int
+	query            linkedin.JobQuery
+	feedLimit        int
+	locationQuery    string
+	companyQuery     string
+	currentCompanyID string
+	geoID            string
+	err              error
+	panicVal         any
+	calls            int
 }
 
 func (s *stub) Jobs(_ context.Context, q linkedin.JobQuery) (linkedin.JobResults, error) {
@@ -64,6 +66,31 @@ func (s *stub) JobCompanies(_ context.Context, q string) (linkedin.JobCompanies,
 	s.calls++
 	s.companyQuery = q
 	return linkedin.JobCompanies{Items: []linkedin.JobCompany{{ID: "1035", Name: "Microsoft"}}, Status: "suggestions"}, s.err
+}
+
+func (s *stub) PeopleSearch(_ context.Context, q string, page int) (linkedin.PeopleSearchResults, error) {
+	s.calls++
+	return linkedin.PeopleSearchResults{Query: q, Page: page, Items: []linkedin.PersonSearchResult{}, Empty: true}, s.err
+}
+
+func (s *stub) PeopleSearchByCurrentCompany(_ context.Context, q string, page int, companyID string) (linkedin.PeopleSearchResults, error) {
+	s.calls++
+	s.currentCompanyID = companyID
+	return linkedin.PeopleSearchResults{
+		Query: q, Page: page, Items: []linkedin.PersonSearchResult{}, Empty: true,
+		CurrentCompanyID: companyID,
+	}, s.err
+}
+
+func (s *stub) PeopleSearchWithFilters(_ context.Context, q string, page int, companyID, geoID string) (linkedin.PeopleSearchResults, error) {
+	s.calls++
+	s.currentCompanyID, s.geoID = companyID, geoID
+	return linkedin.PeopleSearchResults{Query: q, Page: page, Empty: true, CurrentCompanyID: companyID, GeoID: geoID}, s.err
+}
+
+func (s *stub) CompanySearch(_ context.Context, q string, page int) (linkedin.CompanySearchResults, error) {
+	s.calls++
+	return linkedin.CompanySearchResults{Query: q, Page: page, Items: []linkedin.CompanySearchResult{}, Empty: true}, s.err
 }
 
 func (s *stub) Feed(_ context.Context, limit int) (linkedin.FeedResults, error) {
@@ -130,6 +157,21 @@ func TestRoutes(t *testing.T) {
 		{"empty date", "GET", "/v1/jobs?q=Go&posted_within=", "Bearer local", "invalid_query", nil, 400, 0},
 		{"job location autocomplete", "GET", "/v1/jobs/locations?q=Buenos+Aires", "Bearer local", "", nil, 200, 1},
 		{"job company autocomplete", "GET", "/v1/jobs/companies?q=Microsoft", "Bearer local", "", nil, 200, 1},
+		{"public people search", "GET", "/v1/search/people?q=engineer&page=2", "Bearer local", "", nil, 200, 1},
+		{"public people search by current company", "GET", "/v1/search/people?q=engineer&page=2&current_company_id=12345", "Bearer local", "", nil, 200, 1},
+		{"public people search by geo", "GET", "/v1/search/people?q=engineer&geo_id=90009870", "Bearer local", "", nil, 200, 1},
+		{"public people search combined filters", "GET", "/v1/search/people?q=engineer&geo_id=90009870&current_company_id=12345", "Bearer local", "", nil, 200, 1},
+		{"public company search", "GET", "/v1/search/companies?q=software", "Bearer local", "", nil, 200, 1},
+		{"people search missing query", "GET", "/v1/search/people?page=2", "Bearer local", "invalid_query", nil, 400, 0},
+		{"company search repeated query", "GET", "/v1/search/companies?q=a&q=b", "Bearer local", "invalid_query", nil, 400, 0},
+		{"people search unknown parameter", "GET", "/v1/search/people?q=engineer&limit=2", "Bearer local", "invalid_query", nil, 400, 0},
+		{"people search invalid company slug", "GET", "/v1/search/people?q=engineer&current_company_id=example-co", "Bearer local", "invalid_query", nil, 400, 0},
+		{"people search zero company ID", "GET", "/v1/search/people?q=engineer&current_company_id=0", "Bearer local", "invalid_query", nil, 400, 0},
+		{"people search repeated company ID", "GET", "/v1/search/people?q=engineer&current_company_id=123&current_company_id=456", "Bearer local", "invalid_query", nil, 400, 0},
+		{"people search invalid geo ID", "GET", "/v1/search/people?q=engineer&geo_id=abc", "Bearer local", "invalid_query", nil, 400, 0},
+		{"people search zero geo ID", "GET", "/v1/search/people?q=engineer&geo_id=0", "Bearer local", "invalid_query", nil, 400, 0},
+		{"people search repeated geo ID", "GET", "/v1/search/people?q=engineer&geo_id=123&geo_id=456", "Bearer local", "invalid_query", nil, 400, 0},
+		{"company search page out of range", "GET", "/v1/search/companies?q=software&page=101", "Bearer local", "invalid_query", nil, 400, 0},
 		{"short company query", "GET", "/v1/jobs/companies?q=M", "Bearer local", "invalid_query", nil, 400, 0},
 		{"repeated company query", "GET", "/v1/jobs/companies?q=Apple&q=Microsoft", "Bearer local", "invalid_query", nil, 400, 0},
 		{"unknown company query param", "GET", "/v1/jobs/companies?q=Microsoft&limit=1", "Bearer local", "invalid_query", nil, 400, 0},
@@ -195,6 +237,12 @@ func TestRoutes(t *testing.T) {
 			}
 			var want linkedin.JobQuery
 			switch tc.name {
+			case "public people search by current company":
+				var body linkedin.PeopleSearchResults
+				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil ||
+					s.currentCompanyID != "12345" || body.CurrentCompanyID != "12345" {
+					t.Fatalf("current-company filter not propagated: ID %q, body %s", s.currentCompanyID, w.Body)
+				}
 			case "unavailable source":
 				want = linkedin.JobQuery{Source: "profile_match", Page: 1}
 			case "preferences source page two":
@@ -231,6 +279,12 @@ func TestRoutes(t *testing.T) {
 			case "job location autocomplete":
 				if s.locationQuery != "Buenos Aires" {
 					t.Fatalf("got location query %q", s.locationQuery)
+				}
+			}
+			if tc.name == "public people search by geo" || tc.name == "public people search combined filters" {
+				var body linkedin.PeopleSearchResults
+				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || s.geoID != "90009870" || body.GeoID != "90009870" {
+					t.Fatalf("geo filter not propagated: ID %q, body %s", s.geoID, w.Body)
 				}
 			}
 			if tc.name == "feed with limit" && s.feedLimit != 8 {

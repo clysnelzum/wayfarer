@@ -862,10 +862,20 @@ test('handles strict-mode unlinked experience, invalid recommendation slugs, sub
     ]),
   ]);
 
-  const main = el('main', {id: 'workspace'}, [topcard, featured, activity, experience, recommendations, interests]);
+  const main = el('main', {id: 'workspace'}, [
+    topcard, featured, activity, experience, recommendations, interests,
+    el('a', {href: '/in/minimal-user/details/experience/'}, 'Show all experience'),
+    el('a', {href: 'https://www.linkedin.com/in/minimal-user/details/certifications/'}, 'Show all certifications'),
+    el('a', {href: '/in/minimal-user/details/projects/'}, 'Show all projects'),
+    el('a', {href: '/in/minimal-user/details/recommendations/'}, 'Show all recommendations'),
+    el('a', {href: '/in/another-person/details/skills/'}, 'Unrelated profile details'),
+    el('a', {href: '/in/minimal-user/details/unknown/'}, 'Unknown section'),
+  ]);
   const res = plain(await runExtractor('https://www.linkedin.com/in/minimal-user/', el('body', {}, [main])));
   const p = res.profile;
 
+  assert.deepEqual(p.details_sections_available, ['interests', 'experience', 'certifications', 'projects', 'recommendations']);
+  assert.equal(p.lists_may_be_truncated, true);
   assert.equal(p.headline, undefined);
   assert.equal(p.location, undefined);
   assert.equal(p.about, undefined);
@@ -967,4 +977,22 @@ test('extracts Premium text badge, split connections count, linked headline, and
   assert.equal(res.profile.connections_label, 'Más de 500 contactos');
   assert.equal(res.profile.experience.length, 1);
   assert.equal(res.profile.experience[0].title, 'Author');
+});
+
+test('keeps activity publication labels when Spanish uses full time units', async () => {
+  const topcard = el('div', {componentkey: 'com.linkedin.sdui.profile.card.refTimeTopcard'}, [
+    el('h1', {}, 'Third Party'),
+  ]);
+  const activity = el('div', {componentkey: 'com.linkedin.sdui.profile.card.refTimeActivity'}, [
+    el('h2', {}, 'Actividad'),
+    ...['hace 3 horas ·', 'hace 2 semanas ·'].map((label, index) =>
+      el('div', {role: 'listitem', componentkey: `update-card-${index}`}, [
+        el('p', {}, label),
+        el('a', {href: `https://www.linkedin.com/feed/update/urn:li:activity:${index}/`}, 'Ver publicación'),
+      ])),
+  ]);
+  const main = el('main', {id: 'workspace'}, [topcard, activity]);
+
+  const res = plain(await runExtractor('https://www.linkedin.com/in/third-party/', el('body', {}, [main])));
+  assert.deepEqual(res.profile.activity.map(item => item.published_label), ['hace 3 horas', 'hace 2 semanas']);
 });

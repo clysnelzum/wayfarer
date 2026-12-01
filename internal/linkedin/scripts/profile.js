@@ -414,7 +414,7 @@ async () => {
       });
       const postUrl = postLink ? (() => { const u = new URL(postLink.getAttribute?.('href') || postLink.href, location.origin); return u.origin + u.pathname; })() : '';
       const pubEl = [...card.querySelectorAll('p, span')].find(e => visible(e) &&
-        /^(?:hace\s+)?\d+\s*(?:min|h|d|s|sem|mes(?:es)?|año|m|w|mo|y|day|week|month|year)s?(?:\s+ago)?(?:\s*[·•]|$)/i.test(clean(e)));
+        /^(?:hace\s+)?\d+\s*(?:min(?:uto)?s?|h(?:ora)?s?|d(?:ía|ia)?s?|s(?:egundo)?s?|sem(?:ana)?s?|mes(?:es)?|año?s?|m|w|mo|y|day|week|month|year)s?(?:\s+ago)?(?:\s*[·•]|$)/i.test(clean(e)));
       const publishedLabel = pubEl ? clean(pubEl).split(/[·•]/)[0].trim() : '';
       const box = card.querySelector('[data-testid="expandable-text-box"]');
       const authorLink = links.find(a => {
@@ -879,6 +879,22 @@ async () => {
     clean([...top.querySelectorAll('a[href="#"]')].find(a => visible(a) && (!contactLine || isAfter(top, a, contactLine)) && clean(a))) ||
     experience[0]?.company || '';
 
+  // A link to a details route is evidence that the inline list can be
+  // truncated, not evidence that the route has been fully loaded.
+  const detailsSectionsAvailable = [];
+  const detailsSectionNames = new Set(['experience', 'education', 'skills', 'certifications', 'projects', 'recommendations', 'interests']);
+  for (const link of main.querySelectorAll('a[href]')) {
+    try {
+      const u = new URL(link.getAttribute?.('href') || link.href || '', location.origin);
+      if (u.origin !== location.origin) continue;
+      const route = u.pathname.match(new RegExp(`^/in/${match[1]}/details/([^/]+)/?$`, 'i'));
+      const section = route?.[1]?.toLowerCase();
+      if (section && detailsSectionNames.has(section) && !detailsSectionsAvailable.includes(section)) {
+        detailsSectionsAvailable.push(section);
+      }
+    } catch {}
+  }
+
   return {profile: {
     slug: match[1],
     url: `https://www.linkedin.com/in/${match[1]}/`,
@@ -915,5 +931,9 @@ async () => {
     ...(honors.length ? {honors} : {}),
     ...(recommendations.length ? {recommendations} : {}),
     ...(interests.length ? {interests} : {}),
+    ...(detailsSectionsAvailable.length ? {
+      details_sections_available: detailsSectionsAvailable,
+      lists_may_be_truncated: true,
+    } : {}),
   }};
 }

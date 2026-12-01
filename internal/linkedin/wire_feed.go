@@ -1,8 +1,13 @@
 package linkedin
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 const defaultFeedBatchLimit = 15
+
+var activityIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,29}$`)
 
 type wireFeedResults struct {
 	Items      *[]wireFeedItem `json:"items"`
@@ -13,6 +18,7 @@ type wireFeedResults struct {
 
 type wireFeedItem struct {
 	ID             string              `json:"id"`
+	ActivityID     string              `json:"activity_id"`
 	Text           string              `json:"text"`
 	Content        *string             `json:"content"`
 	URL            string              `json:"url"`
@@ -93,6 +99,9 @@ func (w wireFeedItem) toDomain(op string) (FeedItem, error) {
 	if strings.TrimSpace(w.ID) == "" {
 		return FeedItem{}, contractError(op, "missing feed item id", nil)
 	}
+	if w.ActivityID != "" && !activityIDPattern.MatchString(w.ActivityID) {
+		return FeedItem{}, contractError(op, "invalid feed item activity_id", nil)
+	}
 	if strings.TrimSpace(w.Text) == "" {
 		return FeedItem{}, contractError(op, "missing feed item text", nil)
 	}
@@ -164,6 +173,7 @@ func (w wireFeedItem) toDomain(op string) (FeedItem, error) {
 
 	return FeedItem{
 		ID:             w.ID,
+		ActivityID:     w.ActivityID,
 		Text:           w.Text,
 		Content:        *w.Content,
 		URL:            w.URL,

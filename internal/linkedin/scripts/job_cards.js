@@ -46,7 +46,8 @@
       if (search) {
         id = card.getAttribute('componentkey')?.match(/^job-card-component-ref-(\d+)$/)?.[1];
       } else {
-        const u = new URL(card.href);
+        let u;
+        try { u = new URL(card.href); } catch { continue; }
         if (u.origin !== location.origin) continue;
         id = u.searchParams.get('currentJobId') || u.pathname.match(/^\/jobs\/view\/(\d+)\/?$/)?.[1];
       }
@@ -90,7 +91,8 @@
     const out = [];
     for (const a of root.querySelectorAll('a[href*="originToLandingJobPostings="]')) {
       if (!visible(a) || !/^(?:mostrar todo|ver todo|show all|see all)$/i.test(clean(a.innerText))) continue;
-      const url = new URL(a.href);
+      let url;
+      try { url = new URL(a.href); } catch { continue; }
       if (url.origin !== location.origin || url.pathname !== '/jobs/search-results/' || url.searchParams.has('currentJobId')) continue;
       const keys = ['origin', 'keywords', 'geoId', 'originToLandingJobPostings'];
       if (keys.some(key => url.searchParams.getAll(key).length !== 1)) continue;

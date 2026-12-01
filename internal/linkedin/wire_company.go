@@ -1,13 +1,22 @@
 package linkedin
 
-import "strings"
+import (
+	"net/netip"
+	"net/url"
+	"strings"
+	"unicode/utf8"
+)
 
 const (
-	maxCompanyHighlights   = 10
-	maxCompanyBenefits     = 20
-	maxCompanyCommitments  = 10
-	maxCompanyLocations    = 50
-	maxCompanyRelatedPages = 15
+	maxCompanyHighlights          = 10
+	maxCompanyBenefits            = 20
+	maxCompanyCommitments         = 10
+	maxCompanyCommitmentResources = 10
+	maxCompanyResourceTitle       = 300
+	maxCompanyResourceURL         = 2048
+	maxCompanyResourceDescription = 1000
+	maxCompanyLocations           = 50
+	maxCompanyRelatedPages        = 15
 )
 
 type wireCompanyResponse struct {
@@ -16,37 +25,39 @@ type wireCompanyResponse struct {
 }
 
 type wireCompany struct {
-	Slug                   string                      `json:"slug"`
-	URL                    string                      `json:"url"`
-	Name                   string                      `json:"name"`
-	ID                     string                      `json:"id"`
-	Tagline                string                      `json:"tagline"`
-	Description            string                      `json:"description"`
-	Website                string                      `json:"website"`
-	Phone                  string                      `json:"phone"`
-	Industry               string                      `json:"industry"`
-	CompanySize            string                      `json:"company_size"`
-	AssociatedMembersCount *int64                      `json:"associated_members_count"`
-	AssociatedMembersLabel string                      `json:"associated_members_label"`
-	FollowersCount         *int64                      `json:"followers_count"`
-	FollowersLabel         string                      `json:"followers_label"`
-	EmployeesLabel         string                      `json:"employees_label"`
-	Headquarters           string                      `json:"headquarters"`
-	Founded                string                      `json:"founded"`
-	CompanyType            string                      `json:"company_type"`
-	Specialties            string                      `json:"specialties"`
-	Verified               bool                        `json:"verified"`
-	VerifiedPage           string                      `json:"verified_page"`
-	Premium                bool                        `json:"premium"`
-	LogoURL                string                      `json:"logo_url"`
-	CoverImageURL          string                      `json:"cover_image_url"`
-	Highlights             []string                    `json:"highlights"`
-	WorkplacePolicy        *wireCompanyWorkplacePolicy `json:"workplace_policy"`
-	Commitments            []wireCompanyCommitment     `json:"commitments"`
-	LocationsCount         *int                        `json:"locations_count"`
-	Locations              []wireCompanyLocation       `json:"locations"`
-	AffiliatedPages        []wireCompanyRelatedPage    `json:"affiliated_pages"`
-	SimilarPages           []wireCompanyRelatedPage    `json:"similar_pages"`
+	Slug                    string                      `json:"slug"`
+	URL                     string                      `json:"url"`
+	Name                    string                      `json:"name"`
+	ID                      string                      `json:"id"`
+	Tagline                 string                      `json:"tagline"`
+	RankingLabel            string                      `json:"ranking_label"`
+	Description             string                      `json:"description"`
+	Website                 string                      `json:"website"`
+	Phone                   string                      `json:"phone"`
+	Industry                string                      `json:"industry"`
+	CompanySize             string                      `json:"company_size"`
+	AssociatedMembersCount  *int64                      `json:"associated_members_count"`
+	AssociatedMembersLabel  string                      `json:"associated_members_label"`
+	FollowersCount          *int64                      `json:"followers_count"`
+	FollowersLabel          string                      `json:"followers_label"`
+	EmployeesLabel          string                      `json:"employees_label"`
+	Headquarters            string                      `json:"headquarters"`
+	Founded                 string                      `json:"founded"`
+	CompanyType             string                      `json:"company_type"`
+	Specialties             string                      `json:"specialties"`
+	Verified                bool                        `json:"verified"`
+	VerifiedPage            string                      `json:"verified_page"`
+	Premium                 bool                        `json:"premium"`
+	LogoURL                 string                      `json:"logo_url"`
+	CoverImageURL           string                      `json:"cover_image_url"`
+	Highlights              []string                    `json:"highlights"`
+	WorkplacePolicy         *wireCompanyWorkplacePolicy `json:"workplace_policy"`
+	Commitments             []wireCompanyCommitment     `json:"commitments"`
+	LocationsCount          *int                        `json:"locations_count"`
+	Locations               []wireCompanyLocation       `json:"locations"`
+	LocationsMayBeTruncated bool                        `json:"locations_may_be_truncated"`
+	AffiliatedPages         []wireCompanyRelatedPage    `json:"affiliated_pages"`
+	SimilarPages            []wireCompanyRelatedPage    `json:"similar_pages"`
 }
 
 type wireCompanyWorkplacePolicy struct {
@@ -57,7 +68,14 @@ type wireCompanyWorkplacePolicy struct {
 }
 
 type wireCompanyCommitment struct {
+	Title       string                          `json:"title"`
+	Description string                          `json:"description"`
+	Resources   []wireCompanyCommitmentResource `json:"resources"`
+}
+
+type wireCompanyCommitmentResource struct {
 	Title       string `json:"title"`
+	URL         string `json:"url"`
 	Description string `json:"description"`
 }
 
@@ -138,7 +156,28 @@ func (w wireCompanyResponse) toDomain(requestedSlug, baseURL string) (Company, e
 			if strings.TrimSpace(cm.Title) == "" {
 				return Company{}, contractError(op, "missing commitment title", nil)
 			}
-			commitments[i] = CompanyCommitment{Title: cm.Title, Description: cm.Description}
+			if len(cm.Resources) > maxCompanyCommitmentResources {
+				return Company{}, contractError(op, "commitment resources exceeds max items", nil)
+			}
+			var resources []CompanyCommitmentResource
+			if len(cm.Resources) > 0 {
+				resources = make([]CompanyCommitmentResource, len(cm.Resources))
+				for j, resource := range cm.Resources {
+					title := strings.TrimSpace(resource.Title)
+					url := strings.TrimSpace(resource.URL)
+					description := strings.TrimSpace(resource.Description)
+					if title == "" || utf8.RuneCountInString(title) > maxCompanyResourceTitle || len(url) > maxCompanyResourceURL ||
+						utf8.RuneCountInString(description) > maxCompanyResourceDescription || !validCompanyResourceURL(url) {
+						return Company{}, contractError(op, "invalid commitment resource", nil)
+					}
+					resources[j] = CompanyCommitmentResource{
+						Title:       title,
+						URL:         url,
+						Description: description,
+					}
+				}
+			}
+			commitments[i] = CompanyCommitment{Title: cm.Title, Description: cm.Description, Resources: resources}
 		}
 	}
 
@@ -176,6 +215,7 @@ func (w wireCompanyResponse) toDomain(requestedSlug, baseURL string) (Company, e
 		Name:                   co.Name,
 		ID:                     co.ID,
 		Tagline:                co.Tagline,
+		RankingLabel:           strings.TrimSpace(co.RankingLabel),
 		Description:            co.Description,
 		Website:                optionalHTTPURL(co.Website),
 		Phone:                  co.Phone,
@@ -200,9 +240,51 @@ func (w wireCompanyResponse) toDomain(requestedSlug, baseURL string) (Company, e
 		Commitments:            commitments,
 		LocationsCount:         co.LocationsCount,
 		Locations:              locations,
-		AffiliatedPages:        affiliated,
-		SimilarPages:           similar,
+		LocationsMayBeTruncated: co.LocationsMayBeTruncated ||
+			len(locations) >= maxCompanyLocations ||
+			(co.LocationsCount != nil && *co.LocationsCount > uniqueCompanyLocationCount(co.Locations)),
+		AffiliatedPages: affiliated,
+		SimilarPages:    similar,
 	}, nil
+}
+
+func uniqueCompanyLocationCount(locations []wireCompanyLocation) int {
+	seen := make(map[string]struct{}, len(locations))
+	for _, location := range locations {
+		value := location.Address
+		prefix := "address:"
+		if strings.TrimSpace(value) == "" {
+			value = location.Label
+			prefix = "label:"
+		}
+		key := prefix + strings.ToLower(strings.Join(strings.Fields(value), " "))
+		if key == prefix {
+			continue
+		}
+		seen[key] = struct{}{}
+	}
+	return len(seen)
+}
+
+func validCompanyResourceURL(raw string) bool {
+	if !validHTTPURL(raw) {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return false
+	}
+	ip, err := netip.ParseAddr(host)
+	if err == nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()) {
+		return false
+	}
+	return true
 }
 
 func convertCompanyRelatedPages(op, field string, raw []wireCompanyRelatedPage) ([]CompanyRelatedPage, error) {

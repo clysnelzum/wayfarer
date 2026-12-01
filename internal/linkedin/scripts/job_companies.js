@@ -49,12 +49,18 @@ async (query, parseRecords) => {
   let complete;
   const lookup = new Promise(resolve => { complete = resolve; });
   const operation = 'com.linkedin.sdui.search.filters.requests.FiltersCompanyTypeaheadRequest';
-  const isLookup = (resource, init) => {
-    if (init?.method !== 'POST' || typeof init.body !== 'string') return false;
+  const isLookup = async (resource, init) => {
+    const request = resource instanceof Request ? resource : null;
+    const method = init?.method || request?.method;
+    let body = init?.body;
+    if (body === undefined && request) {
+      try { body = await request.clone().text(); } catch { return false; }
+    }
+    if (method !== 'POST' || typeof body !== 'string') return false;
     const url = new URL(resource instanceof Request ? resource.url : resource, location.origin);
     if (url.origin !== location.origin || url.pathname !== '/flagship-web/rsc-action/actions/server-request' ||
         url.searchParams.get('sduiid') !== operation) return false;
-    const states = JSON.parse(init.body)?.requestedArguments?.states;
+    const states = JSON.parse(body)?.requestedArguments?.states;
     return Array.isArray(states) && states[0]?.value === query;
   };
   async function inspect(response) {
@@ -77,9 +83,10 @@ async (query, parseRecords) => {
     }
   }
   async function observe(resource, init) {
-    let relevant = false;
-    try { relevant = isLookup(resource, init); } catch {}
+    // Request cloning must begin before fetch can consume the original body.
+    const classification = isLookup(resource, init).catch(() => false);
     const pending = Reflect.apply(originalFetch, this, arguments);
+    const relevant = await classification;
     if (!relevant) return pending;
     try {
       const response = await pending;

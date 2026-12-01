@@ -78,6 +78,7 @@ func TestFeedRejectsInvalidResults(t *testing.T) {
 		{"invalid author kind", 8, `{"items":[{"id":"a","text":"1","content":"","author":{"kind":"school","slug":"uba","name":"UBA","url":"https://www.linkedin.com/school/uba/"}}],"load_status":"no_more_observed"}`},
 		{"invalid media type", 8, `{"items":[{"id":"a","text":"1","content":"","media":[{"type":"audio"}]}],"load_status":"no_more_observed"}`},
 		{"negative engagement", 8, `{"items":[{"id":"a","text":"1","content":"","engagement":{"reaction_count":-1}}],"load_status":"no_more_observed"}`},
+		{"invalid activity_id", 8, `{"items":[{"id":"a","activity_id":"not-digits","text":"1","content":""}],"load_status":"no_more_observed"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := mustNewClient(t, readerFunc(func(context.Context, string, string) (json.RawMessage, error) {
@@ -86,5 +87,46 @@ func TestFeedRejectsInvalidResults(t *testing.T) {
 			_, err := c.Feed(context.Background(), tc.limit)
 			assertContractError(t, err)
 		})
+	}
+}
+
+func TestFeedWithOptionsSortAndActivityID(t *testing.T) {
+	for _, tc := range []struct {
+		sort    string
+		wantURL string
+	}{
+		{"", defaultBaseURL + "/feed/foryou/"},
+		{"top", defaultBaseURL + "/feed/foryou/"},
+		{"recent", defaultBaseURL + "/feed/?sortOrder=chronological"},
+	} {
+		var gotURL string
+		c := mustNewClient(t, readerFunc(func(_ context.Context, pageURL, _ string) (json.RawMessage, error) {
+			gotURL = pageURL
+			return json.RawMessage(`{"items":[{"id":"card1","activity_id":"7312345678901234567","text":"Post","content":"Post"}],"sort":"` + tc.sort + `","load_status":"limit_reached"}`), nil
+		}))
+		v, err := c.FeedWithOptions(context.Background(), 5, tc.sort)
+		if err != nil {
+			t.Fatalf("sort=%q: unexpected error: %v", tc.sort, err)
+		}
+		if gotURL != tc.wantURL {
+			t.Fatalf("sort=%q: URL=%q, want %q", tc.sort, gotURL, tc.wantURL)
+		}
+		if len(v.Items) != 1 || v.Items[0].ActivityID != "7312345678901234567" {
+			t.Fatalf("sort=%q: unexpected item %+v", tc.sort, v.Items)
+		}
+	}
+
+	navigated := false
+	c := mustNewClient(t, readerFunc(func(context.Context, string, string) (json.RawMessage, error) {
+		navigated = true
+		return nil, nil
+	}))
+	for _, badSort := range []string{"chronological", "latest", "TOP"} {
+		if _, err := c.FeedWithOptions(context.Background(), 5, badSort); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("sort=%q: expected ErrInvalidInput, got %v", badSort, err)
+		}
+	}
+	if navigated {
+		t.Fatal("invalid sort must not navigate")
 	}
 }

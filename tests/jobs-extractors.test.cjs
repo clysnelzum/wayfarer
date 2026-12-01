@@ -37,6 +37,21 @@ function harness(url, main, readCards, filterInputs = []) {
   return {helpers, extract: (limit, source) => extract({...helpers, ...(readCards ? {cards: readCards} : {})}, limit, source), observed: () => observations};
 }
 
+test('ignores malformed recommendation URLs without losing valid cards or links', () => {
+  const {helpers} = harness('https://www.linkedin.com/jobs/', () => node(''));
+  const cardSelector = 'a[href*="currentJobId="], a[href*="/jobs/view/"]';
+  const linkSelector = 'a[href*="originToLandingJobPostings="]';
+  const bad = node('Mostrar todo');
+  bad.href = 'https://[invalid/?currentJobId=12&originToLandingJobPostings=x';
+  const good = node('', {children: {'p': [node('Engineer'), node('Example'), node('Remote')]}});
+  good.href = 'https://www.linkedin.com/jobs/view/42/';
+  const showAll = node('Mostrar todo');
+  showAll.href = 'https://www.linkedin.com/jobs/search-results/?origin=PREFERENCES_LANDING&keywords=Go&geoId=1&originToLandingJobPostings=42';
+  const root = node('', {children: {[cardSelector]: [bad, good], [linkSelector]: [bad, showAll]}});
+  assert.deepEqual(plain(helpers.cards(root, false)).map(item => item.id), ['42']);
+  assert.deepEqual(plain(helpers.recommendationLinks(root)).map(item => item.source), ['preferences']);
+});
+
 test('reads late-mounted search notices and does not treat broadened jobs as strict matches', async () => {
   const url = 'https://www.linkedin.com/jobs/search-results/?keywords=DevOps&start=25&f_VJ=true&f_EA=true&f_SAL=f_SA_id_225001%3A272001&currentJobId=42';
   const notice = 'No se han podido encontrar coincidencias exactas, pero aquí tienes algunos resultados con criterios similares.';

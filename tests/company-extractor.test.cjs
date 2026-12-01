@@ -191,6 +191,7 @@ test('extracts full Spanish/Microsoft company About page with multi-dd, workplac
         el('span', { 'aria-label': 'Verificado' }, ''),
         el('svg', { 'data-test-icon': 'premium-chip' }, ''),
         el('p', { class: 'org-top-card-summary__tagline' }, 'To empower every person and every organization on the planet to achieve more.'),
+        el('div', { class: 'artdeco-entity-lockup__title' }, 'Ranked on LinkedIn Top Companies'),
         el('div', { class: 'org-top-card-summary-info-list' }, [
           el('div', { class: 'org-top-card-summary-info-list__info-item' }, 'Desarrollo de software'),
           el('div', { class: 'org-top-card-summary-info-list__info-item' }, 'Redmond, Washington'),
@@ -255,6 +256,33 @@ test('extracts full Spanish/Microsoft company About page with multi-dd, workplac
         el('section', { 'data-view-name': 'org-member-commitment-sustainability' }, [
           el('h4', {}, 'Sostenibilidad medioambiental'),
           el('p', {}, 'Carbono negativo para 2030... Ver más'),
+          el('h5', {}, 'Certificaciones y compromisos'),
+          el('ul', {}, [
+            el('li', {}, [
+              el('a', { href: 'https://blogs.microsoft.com/pledge/' }, [
+                el('span', {}, 'Carbon Negative Pledge'),
+                el('p', {}, 'Microsoft pledge details'),
+              ]),
+            ]),
+            el('li', {}, [
+              el('a', { href: 'https://www.linkedin.com/learning/management-excellence-at-microsoft-model-coach-care/the-meaning-of-manager-14492917' }, [
+                el('span', {}, 'The meaning of manager'),
+                el('p', {}, 'LinkedIn Learning course'),
+              ]),
+            ]),
+            el('li', {}, [
+              el('a', { href: 'https://example.org/unicode-resource' }, [
+                el('span', {}, '😀'.repeat(600)),
+                el('p', {}, 'é'.repeat(600)),
+              ]),
+            ]),
+            el('li', {}, [
+              el('a', { href: 'https://example.org/accented-resource' }, [
+                el('span', {}, 'é'.repeat(600)),
+                el('p', {}, '😀'.repeat(600)),
+              ]),
+            ]),
+          ]),
         ]),
         el('section', { 'data-view-name': 'org-member-commitment-dei' }, [
           el('h4', {}, 'Diversidad e inclusión'),
@@ -293,6 +321,7 @@ test('extracts full Spanish/Microsoft company About page with multi-dd, workplac
               localizedName: 'Redmond, WA',
               locations: [
                 {
+                  streetAddressOptOut: false,
                   headquarter: true,
                   address: {
                     line1: 'One Microsoft Way',
@@ -308,11 +337,29 @@ test('extracts full Spanish/Microsoft company About page with multi-dd, workplac
               localizedName: 'Madrid, ES',
               locations: [
                 {
+                  streetAddressOptOut: false,
                   headquarter: false,
                   address: {
                     line1: 'Paseo del Club Deportivo 1',
                     city: 'Pozuelo de Alarcón',
                     country: 'ES',
+                  },
+                },
+              ],
+            },
+            {
+              localizedName: 'Seattle, WA',
+              locations: [
+                {
+                  streetAddressOptOut: true,
+                  headquarter: false,
+                  address: {
+                    line1: 'OPTED-OUT STREET MUST NOT APPEAR',
+                    line2: 'OPTED-OUT BUILDING MUST NOT APPEAR',
+                    city: 'Seattle',
+                    geographicArea: 'WA',
+                    postalCode: '98101',
+                    country: 'US',
                   },
                 },
               ],
@@ -333,6 +380,7 @@ test('extracts full Spanish/Microsoft company About page with multi-dd, workplac
   assert.equal(co.verified_page, '10 de octubre de 2023');
   assert.equal(co.premium, true);
   assert.equal(co.tagline, 'To empower every person and every organization on the planet to achieve more.');
+  assert.equal(co.ranking_label, 'Ranked on LinkedIn Top Companies');
   assert.equal(co.logo_url, 'https://media.licdn.com/dms/image/logo-ms.png');
   assert.equal(co.cover_image_url, 'https://media.licdn.com/dms/image/cover-ms.jpg');
   assert.equal(co.followers_label, '23 millones de seguidores');
@@ -357,7 +405,20 @@ test('extracts full Spanish/Microsoft company About page with multi-dd, workplac
     benefits: ['Horario flexible', 'Seguro médico integral'],
   });
   assert.deepEqual(co.commitments, [
-    { title: 'Sostenibilidad medioambiental', description: 'Carbono negativo para 2030' },
+    {
+      title: 'Sostenibilidad medioambiental',
+      description: 'Carbono negativo para 2030',
+      resources: [
+        { title: 'Carbon Negative Pledge', url: 'https://blogs.microsoft.com/pledge/', description: 'Microsoft pledge details' },
+        {
+          title: 'The meaning of manager',
+          url: 'https://www.linkedin.com/learning/management-excellence-at-microsoft-model-coach-care/the-meaning-of-manager-14492917',
+          description: 'LinkedIn Learning course',
+        },
+        { title: '😀'.repeat(300), url: 'https://example.org/unicode-resource', description: 'é'.repeat(600) },
+        { title: 'é'.repeat(300), url: 'https://example.org/accented-resource', description: '😀'.repeat(600) },
+      ],
+    },
     { title: 'Diversidad e inclusión', description: 'Cultura inclusiva global' },
   ]);
   assert.equal(co.locations_count, 45);
@@ -371,7 +432,12 @@ test('extracts full Spanish/Microsoft company About page with multi-dd, workplac
       label: 'Madrid, ES',
       address: 'Paseo del Club Deportivo 1, Pozuelo de Alarcón, ES',
     },
+    {
+      label: 'Seattle, WA',
+      address: 'Seattle, WA, 98101, US',
+    },
   ]);
+  assert.equal(co.locations_may_be_truncated, true);
   assert.deepEqual(co.affiliated_pages, [
     {
       slug: 'azure',
@@ -404,6 +470,111 @@ test('extracts full Spanish/Microsoft company About page with multi-dd, workplac
       followers_label: '2 M seguidores',
     },
   ]);
+});
+
+test('merges only exact-address DOM and groupedLocations matches while retaining unmatched payload locations', () => {
+  const doc = el('body', {}, [
+    el('main', {}, [
+      el('h1', {}, 'Acme'),
+      el('section', {}, [el('h2', {}, 'Overview')]),
+      el('section', { class: 'org-locations-module__card-spacing' }, [
+        el('h3', {}, 'Locations (2)'),
+        el('div', { class: 'org-location-card' }, [
+          el('p', {}, '1 Main Street, Redmond, WA, 98052, US'),
+        ]),
+      ]),
+    ]),
+    el('code', { id: 'bpr-guid-locations' }, JSON.stringify({
+      included: [{
+        universalName: 'acme',
+        groupedLocations: [
+          {
+            localizedName: 'Redmond, WA',
+            locations: [{
+              streetAddressOptOut: false,
+              headquarter: true,
+              address: {line1: '1 Main Street', city: 'Redmond', geographicArea: 'WA', postalCode: '98052', country: 'US'},
+            }],
+          },
+          {
+            localizedName: 'Seattle, WA',
+            locations: [{
+              streetAddressOptOut: false,
+              headquarter: false,
+              address: {line1: '2 Pine Street', city: 'Seattle', geographicArea: 'WA', postalCode: '98101', country: 'US'},
+            }],
+          },
+        ],
+      }],
+    })),
+  ]);
+
+  const result = runExtractor('https://www.linkedin.com/company/acme/about/', doc);
+  assert.deepEqual(result.company.locations, [
+    { address: '1 Main Street, Redmond, WA, 98052, US', is_headquarters: true },
+    { label: 'Seattle, WA', address: '2 Pine Street, Seattle, WA, 98101, US' },
+  ]);
+  assert.equal(result.company.locations_may_be_truncated, undefined);
+});
+
+test('signals possible location truncation when the extraction cap is reached without an exact count', () => {
+  const groupedLocations = Array.from({ length: 50 }, (_, i) => ({
+    localizedName: `Office ${i}`,
+    locations: [{
+      streetAddressOptOut: false,
+      address: {line1: `${i} Main Street`, city: `City ${i}`, country: 'US'},
+    }],
+  }));
+  const doc = el('body', {}, [
+    el('main', {}, [
+      el('h1', {}, 'Acme'),
+      el('section', {}, [el('h2', {}, 'Overview')]),
+      el('section', {}, []),
+    ]),
+    el('code', { id: 'bpr-guid-location-cap' }, JSON.stringify({
+      included: [{universalName: 'acme', groupedLocations}],
+    })),
+  ]);
+
+  const result = runExtractor('https://www.linkedin.com/company/acme/about/', doc);
+  assert.equal(result.company.locations.length, 50);
+  assert.equal(result.company.locations_count, undefined);
+  assert.equal(result.company.locations_may_be_truncated, true);
+});
+
+test('never exceeds the location cap when DOM and multiple groupedLocations entities both contribute', () => {
+  const domLocations = Array.from({ length: 50 }, (_, i) =>
+    el('div', { class: 'org-location-card' }, [el('p', {}, `DOM ${i} Main Street, City ${i}, US`)]));
+  const groupedLocation = (name, street) => ({
+    universalName: 'acme',
+    groupedLocations: [{
+      localizedName: name,
+      locations: [{
+        streetAddressOptOut: false,
+        address: {line1: street, city: name, country: 'US'},
+      }],
+    }],
+  });
+  const doc = el('body', {}, [
+    el('main', {}, [
+      el('h1', {}, 'Acme'),
+      el('section', {}, [el('h2', {}, 'Overview')]),
+      el('section', { class: 'org-locations-module__card-spacing' }, [
+        el('h3', {}, 'Locations (60)'),
+        ...domLocations,
+      ]),
+    ]),
+    el('code', { id: 'bpr-guid-multiple-orgs' }, JSON.stringify({
+      included: [
+        groupedLocation('Payload office 1', 'Payload 1 Street'),
+        groupedLocation('Payload office 2', 'Payload 2 Street'),
+      ],
+    })),
+  ]);
+
+  const result = runExtractor('https://www.linkedin.com/company/acme/about/', doc);
+  assert.equal(result.company.locations.length, 50);
+  assert.equal(result.company.locations_may_be_truncated, true);
 });
 
 test('supports English fallback info items, static location cards, exact follower count, scalar ID, and security URL filtering', () => {
@@ -518,6 +689,25 @@ test('handles 404, unavailable headings, and incomplete DOM states', () => {
     ),
     null,
   );
+});
+
+test('omits locations_count when the heading count exceeds JavaScript safe integer precision', () => {
+  const doc = el('body', {}, [
+    el('main', {}, [
+      el('section', {}, [
+        el('h1', {}, 'Acme'),
+      ]),
+      el('section', {}, [
+        el('h2', {}, 'Overview'),
+      ]),
+      el('section', { class: 'org-locations-module__card-spacing' }, [
+        el('h3', {}, 'Locations (9007199254740993)'),
+      ]),
+    ]),
+  ]);
+
+  const res = runExtractor('https://www.linkedin.com/company/acme/about/', doc);
+  assert.equal(res.company.locations_count, undefined);
 });
 
 test('extracts org-commitment-description__body over nested report p and resolves fsd_followingState followerCount', () => {

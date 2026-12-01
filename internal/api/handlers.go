@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -13,9 +14,10 @@ import (
 )
 
 type handler struct {
-	service Service
-	refs    *sourceRefs
-	logger  *slog.Logger
+	service    Service
+	refs       *sourceRefs
+	authTokens *AuthTokenStore
+	logger     *slog.Logger
 }
 
 type healthResponse struct {
@@ -33,14 +35,28 @@ func (h *handler) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, h.logger, http.StatusOK, healthResponse{Status: "ok"})
 }
 
+type feedOptionsReader interface {
+	FeedWithOptions(ctx context.Context, limit int, sort string) (linkedin.FeedResults, error)
+}
+
 func (h *handler) handleFeed(w http.ResponseWriter, r *http.Request) {
 	query, ok := h.parseRawQuery(w, r)
 	if !ok {
 		return
 	}
-	limit, err := parseFeedQuery(query)
+	limit, sort, err := parseFeedQuery(query)
 	if err != nil {
 		writeError(w, h.logger, http.StatusBadRequest, "invalid_query", err.Error())
+		return
+	}
+	if sort != "" {
+		reader, ok := h.service.(feedOptionsReader)
+		if !ok {
+			writeError(w, h.logger, http.StatusServiceUnavailable, "feed_sort_unavailable", "Feed sorting is unavailable.")
+			return
+		}
+		v, err := reader.FeedWithOptions(r.Context(), limit, sort)
+		writeResult(w, h.logger, v, err)
 		return
 	}
 	v, err := h.service.Feed(r.Context(), limit)
@@ -71,6 +87,7 @@ func (h *handler) handleJobs(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, h.logger, nil, err)
 		return
 	}
+	v = sanitizePublicJobResults(v)
 	writeResult(w, h.logger, toJobResultsResponse(v, h.refs, ref), nil)
 }
 
@@ -102,6 +119,108 @@ func (h *handler) handleJobCompanies(w http.ResponseWriter, r *http.Request) {
 	writeResult(w, h.logger, v, err)
 }
 
+func (h *handler) handlePeopleSearch(w http.ResponseWriter, r *http.Request) {
+	q, page, companyID, geoID, ok := parsePeopleSearchQuery(w, r, h.logger)
+	if !ok {
+		return
+	}
+	if geoID != "" {
+		filtered, ok := h.service.(interface {
+			PeopleSearchWithFilters(context.Context, string, int, string, string) (linkedin.PeopleSearchResults, error)
+		})
+		if !ok {
+			writeError(w, h.logger, http.StatusBadGateway, "upstream_error", "Filtered people search is unavailable.")
+			return
+		}
+		v, err := filtered.PeopleSearchWithFilters(r.Context(), q, page, companyID, geoID)
+		writeResult(w, h.logger, v, err)
+		return
+	}
+	if companyID != "" {
+		filtered, ok := h.service.(interface {
+			PeopleSearchByCurrentCompany(context.Context, string, int, string) (linkedin.PeopleSearchResults, error)
+		})
+		if !ok {
+			writeError(w, h.logger, http.StatusBadGateway, "upstream_error", "Current-company people search is unavailable.")
+			return
+		}
+		v, err := filtered.PeopleSearchByCurrentCompany(r.Context(), q, page, companyID)
+		writeResult(w, h.logger, v, err)
+		return
+	}
+	v, err := h.service.PeopleSearch(r.Context(), q, page)
+	writeResult(w, h.logger, v, err)
+}
+
+func (h *handler) handleCompanySearch(w http.ResponseWriter, r *http.Request) {
+	q, page, ok := parsePublicSearchQuery(w, r, h.logger)
+	if !ok {
+		return
+	}
+	v, err := h.service.CompanySearch(r.Context(), q, page)
+	writeResult(w, h.logger, v, err)
+}
+
+func parsePublicSearchQuery(w http.ResponseWriter, r *http.Request, logger *slog.Logger) (string, int, bool) {
+	q, page, _, _, ok := parsePublicSearchRequest(w, r, logger, false)
+	return q, page, ok
+}
+
+func parsePeopleSearchQuery(w http.ResponseWriter, r *http.Request, logger *slog.Logger) (string, int, string, string, bool) {
+	return parsePublicSearchRequest(w, r, logger, true)
+}
+
+func parsePublicSearchRequest(w http.ResponseWriter, r *http.Request, logger *slog.Logger, allowCurrentCompany bool) (string, int, string, string, bool) {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(values) < 1 || len(values) > 4 || len(values["q"]) != 1 ||
+		strings.TrimSpace(values.Get("q")) != values.Get("q") || !linkedin.ValidPublicSearchQuery(values.Get("q")) {
+		writeError(w, logger, http.StatusBadRequest, "invalid_query", "q must contain 1 to 240 UTF-8 bytes.")
+		return "", 0, "", "", false
+	}
+	page := 1
+	if entries, exists := values["page"]; exists {
+		if len(entries) != 1 {
+			writeError(w, logger, http.StatusBadRequest, "invalid_query", "page must be supplied once.")
+			return "", 0, "", "", false
+		}
+		parsed, err := strconv.Atoi(entries[0])
+		if err != nil || parsed < 1 || parsed > linkedin.MaxSearchPage {
+			writeError(w, logger, http.StatusBadRequest, "invalid_query", "page must be an integer from 1 to "+strconv.Itoa(linkedin.MaxSearchPage)+".")
+			return "", 0, "", "", false
+		}
+		page = parsed
+	}
+	companyID := ""
+	geoID := ""
+	if entries, exists := values["current_company_id"]; exists {
+		if !allowCurrentCompany || len(entries) != 1 || !linkedin.ValidCompanyID(entries[0]) {
+			writeError(w, logger, http.StatusBadRequest, "invalid_query", "current_company_id must be a positive numeric LinkedIn company ID supplied once.")
+			return "", 0, "", "", false
+		}
+		companyID = entries[0]
+	}
+	if entries, exists := values["geo_id"]; exists {
+		if !allowCurrentCompany || len(entries) != 1 || !linkedin.ValidGeoID(entries[0]) {
+			writeError(w, logger, http.StatusBadRequest, "invalid_query", "geo_id must be a positive numeric LinkedIn geography ID supplied once.")
+			return "", 0, "", "", false
+		}
+		geoID = entries[0]
+	}
+	expectedParams := 1 + boolToInt(values.Has("page")) + boolToInt(values.Has("current_company_id")) + boolToInt(values.Has("geo_id"))
+	if len(values) != expectedParams {
+		writeError(w, logger, http.StatusBadRequest, "invalid_query", "Unsupported search parameter.")
+		return "", 0, "", "", false
+	}
+	return values.Get("q"), page, companyID, geoID, true
+}
+
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
 func (h *handler) handleJob(w http.ResponseWriter, r *http.Request) {
 	if !h.rejectQueryParams(w, r) {
 		return
@@ -112,6 +231,9 @@ func (h *handler) handleJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := h.service.Job(r.Context(), id)
+	if err == nil {
+		v = sanitizePublicJob(v)
+	}
 	writeResult(w, h.logger, v, err)
 }
 
@@ -125,6 +247,8 @@ func (h *handler) handleProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := h.service.Profile(r.Context(), slug)
+	// Relationship to the signed-in viewer is not public profile content.
+	v.ConnectionDegree = ""
 	writeResult(w, h.logger, v, err)
 }
 
@@ -162,18 +286,30 @@ func (h *handler) rejectQueryParams(w http.ResponseWriter, r *http.Request) bool
 	return true
 }
 
-func parseFeedQuery(values url.Values) (int, error) {
-	if len(values) == 0 {
-		return 0, nil
+func parseFeedQuery(values url.Values) (int, string, error) {
+	for key, entries := range values {
+		switch key {
+		case "limit", "sort":
+		default:
+			return 0, "", errors.New("Unsupported feed parameter.")
+		}
+		if len(entries) != 1 || entries[0] == "" {
+			return 0, "", errors.New("Feed parameters must be supplied once and cannot be empty.")
+		}
 	}
-	if len(values) != 1 || len(values["limit"]) != 1 {
-		return 0, errors.New("Only one limit parameter is supported.")
+	limit := 0
+	if values.Has("limit") {
+		parsed, err := strconv.Atoi(values.Get("limit"))
+		if err != nil || parsed < 1 || parsed > linkedin.MaxFeedLimit {
+			return 0, "", errors.New("limit must be an integer from 1 to " + strconv.Itoa(linkedin.MaxFeedLimit) + ".")
+		}
+		limit = parsed
 	}
-	limit, err := strconv.Atoi(values.Get("limit"))
-	if err != nil || limit < 1 || limit > linkedin.MaxFeedLimit {
-		return 0, errors.New("limit must be an integer from 1 to " + strconv.Itoa(linkedin.MaxFeedLimit) + ".")
+	sort := values.Get("sort")
+	if sort != "" && sort != "top" && sort != "recent" {
+		return 0, "", errors.New("sort must be top or recent.")
 	}
-	return limit, nil
+	return limit, sort, nil
 }
 
 func parseJobQuery(values url.Values) (linkedin.JobQuery, error) {

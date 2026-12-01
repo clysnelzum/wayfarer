@@ -48,8 +48,32 @@ async (requestedLimit = 0) => {
     const published = text([...body.querySelectorAll('p')].find(p => ahead(p) &&
       /^(?:hace\s+)?\d+\s*(?:min|h|d|s|sem|mes|año|m|w|mo|y|day|week|month|year)s?(?:\s+ago)?(?:\s*[·•]|$)/i.test(text(p))))
       .split(/[·•]/)[0].trim();
-    const contents = text(box).slice(0, 20000);
+    // The collapsed text box contains LinkedIn's own "… more" button. Do not
+    // mistake that control for authored text, and do not click it.
+    let contents = text(box);
+    const expandButton = box?.querySelector('[data-testid="expandable-text-button"]');
+    const expandLabel = expandButton && visible(expandButton) ? text(expandButton) : '';
+    if (expandLabel && contents.endsWith(expandLabel)) {
+      contents = contents.slice(0, -expandLabel.length).trimEnd();
+    }
+    contents = contents.slice(0, 20000);
     const cleanLink = links.find(a => a.origin === location.origin && /^\/feed\/update\//.test(a.pathname));
+    const activityFromLink = links
+      .filter(a => a.origin === location.origin)
+      .map(a => a.pathname.match(/^\/feed\/update\/urn:li:activity:([1-9][0-9]*)(?:\/|$)/)?.[1])
+      .find(Boolean) || '';
+    const activityFromComment = (() => {
+      const nodes = [card, ...card.querySelectorAll('[componentkey], [id], [data-urn], [data-id], [data-testid]')];
+      for (const node of nodes) {
+        for (const attr of ['componentkey', 'id', 'data-urn', 'data-id', 'data-testid']) {
+          const val = node.getAttribute(attr);
+          const m = val && val.match(/replaceableComment_urn:li:comment:\(activity:([1-9][0-9]*),/);
+          if (m) return m[1];
+        }
+      }
+      return '';
+    })();
+    const activityId = activityFromComment || activityFromLink;
     const tags = [...new Set(links.map(a => a.getAttribute('aria-label')?.match(/(?:hashtag)\s*:\s*(#[^\s]+)/i)?.[1]).filter(Boolean))].slice(0, 20);
     const media = [];
     for (const item of body.querySelectorAll('img,video')) {
@@ -75,7 +99,7 @@ async (requestedLimit = 0) => {
     }
     const sponsored = [...body.querySelectorAll('p')].some(p => ahead(p) && /^(promocionado|patrocinado|promoted|sponsored)$/i.test(text(p)));
     // The card key is opaque; do not reinterpret it as a LinkedIn activity URN.
-    return {id: key, text: text(card).slice(0, 8000), content: contents, ...(author ? {author} : {}),
+    return {id: key, ...(activityId ? {activity_id: activityId} : {}), text: text(card).slice(0, 8000), content: contents, ...(author ? {author} : {}),
       ...(published ? {published_label: published} : {}), ...(cleanLink ? {url: cleanLink.origin + cleanLink.pathname} : {}),
       ...(tags.length ? {hashtags: tags} : {}), ...(media.length ? {media} : {}),
       ...(Object.keys(engagement).length ? {engagement} : {}), ...(sponsored ? {sponsored: true} : {})};
@@ -96,7 +120,10 @@ async (requestedLimit = 0) => {
     }
   };
   const output = status => {
-    const sort = currentSort();
+    const querySort = typeof URLSearchParams === 'function' && location.search
+      ? (new URLSearchParams(location.search).get('sortOrder') === 'chronological' ? 'recent' : '')
+      : '';
+    const sort = currentSort() || querySort;
     return {items: [...seen.values()].slice(0, limit), load_status: status,
       ...(sort ? {sort} : {}), ...((seen.size > limit || loadMore()) ? {has_more: true} : {})};
   };

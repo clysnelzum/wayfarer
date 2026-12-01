@@ -25,41 +25,43 @@ type wireProfileResponse struct {
 }
 
 type wireProfile struct {
-	Slug                string                      `json:"slug"`
-	URL                 string                      `json:"url"`
-	Name                string                      `json:"name"`
-	Pronouns            string                      `json:"pronouns"`
-	Verified            bool                        `json:"verified"`
-	Premium             bool                        `json:"premium"`
-	TopVoice            bool                        `json:"top_voice"`
-	ConnectionDegree    string                      `json:"connection_degree"`
-	Headline            string                      `json:"headline"`
-	Location            string                      `json:"location"`
-	ProfileImageURL     string                      `json:"profile_image_url"`
-	BackgroundImageURL  string                      `json:"background_image_url"`
-	FollowersLabel      string                      `json:"followers_label"`
-	FollowersCount      *int64                      `json:"followers_count"`
-	ConnectionsLabel    string                      `json:"connections_label"`
-	CurrentCompanyLabel string                      `json:"current_company_label"`
-	EducationLabel      string                      `json:"education_label"`
-	Website             string                      `json:"website"`
-	OpenToWork          bool                        `json:"open_to_work"`
-	Hiring              bool                        `json:"hiring"`
-	About               string                      `json:"about"`
-	TopSkills           []string                    `json:"top_skills"`
-	Featured            []wireProfileFeaturedItem   `json:"featured"`
-	Activity            []wireProfileActivityItem   `json:"activity"`
-	Experience          []wireProfileExperience     `json:"experience"`
-	Education           []wireProfileEducation      `json:"education"`
-	Certifications      []wireProfileCertification  `json:"certifications"`
-	Skills              []wireProfileSkill          `json:"skills"`
-	Languages           []wireProfileLanguage       `json:"languages"`
-	Projects            []wireProfileProject        `json:"projects"`
-	Volunteering        []wireProfileVolunteering   `json:"volunteering"`
-	Publications        []wireProfilePublication    `json:"publications"`
-	Honors              []wireProfileHonor          `json:"honors"`
-	Recommendations     []wireProfileRecommendation `json:"recommendations"`
-	Interests           []wireProfileInterest       `json:"interests"`
+	Slug                     string                      `json:"slug"`
+	URL                      string                      `json:"url"`
+	Name                     string                      `json:"name"`
+	Pronouns                 string                      `json:"pronouns"`
+	Verified                 bool                        `json:"verified"`
+	Premium                  bool                        `json:"premium"`
+	TopVoice                 bool                        `json:"top_voice"`
+	ConnectionDegree         string                      `json:"connection_degree"`
+	Headline                 string                      `json:"headline"`
+	Location                 string                      `json:"location"`
+	ProfileImageURL          string                      `json:"profile_image_url"`
+	BackgroundImageURL       string                      `json:"background_image_url"`
+	FollowersLabel           string                      `json:"followers_label"`
+	FollowersCount           *int64                      `json:"followers_count"`
+	ConnectionsLabel         string                      `json:"connections_label"`
+	CurrentCompanyLabel      string                      `json:"current_company_label"`
+	EducationLabel           string                      `json:"education_label"`
+	Website                  string                      `json:"website"`
+	OpenToWork               bool                        `json:"open_to_work"`
+	Hiring                   bool                        `json:"hiring"`
+	About                    string                      `json:"about"`
+	TopSkills                []string                    `json:"top_skills"`
+	Featured                 []wireProfileFeaturedItem   `json:"featured"`
+	Activity                 []wireProfileActivityItem   `json:"activity"`
+	Experience               []wireProfileExperience     `json:"experience"`
+	Education                []wireProfileEducation      `json:"education"`
+	Certifications           []wireProfileCertification  `json:"certifications"`
+	Skills                   []wireProfileSkill          `json:"skills"`
+	Languages                []wireProfileLanguage       `json:"languages"`
+	Projects                 []wireProfileProject        `json:"projects"`
+	Volunteering             []wireProfileVolunteering   `json:"volunteering"`
+	Publications             []wireProfilePublication    `json:"publications"`
+	Honors                   []wireProfileHonor          `json:"honors"`
+	Recommendations          []wireProfileRecommendation `json:"recommendations"`
+	Interests                []wireProfileInterest       `json:"interests"`
+	DetailsSectionsAvailable []string                    `json:"details_sections_available"`
+	ListsMayBeTruncated      bool                        `json:"lists_may_be_truncated"`
 }
 
 type wireProfileFeaturedItem struct {
@@ -241,44 +243,77 @@ func (w wireProfileResponse) toDomain(requestedSlug, baseURL string) (Profile, e
 	if err != nil {
 		return Profile{}, err
 	}
+	detailsSectionsAvailable, err := validateDetailsSectionsAvailable(
+		op, p.DetailsSectionsAvailable, p.ListsMayBeTruncated,
+	)
+	if err != nil {
+		return Profile{}, err
+	}
 
 	return Profile{
-		Slug:                p.Slug,
-		URL:                 baseURL + "/in/" + p.Slug + "/",
-		Name:                p.Name,
-		Pronouns:            p.Pronouns,
-		Verified:            p.Verified,
-		Premium:             p.Premium,
-		TopVoice:            p.TopVoice,
-		ConnectionDegree:    p.ConnectionDegree,
-		Headline:            p.Headline,
-		Location:            p.Location,
-		ProfileImageURL:     p.ProfileImageURL,
-		BackgroundImageURL:  p.BackgroundImageURL,
-		FollowersLabel:      p.FollowersLabel,
-		FollowersCount:      p.FollowersCount,
-		ConnectionsLabel:    p.ConnectionsLabel,
-		CurrentCompanyLabel: p.CurrentCompanyLabel,
-		EducationLabel:      p.EducationLabel,
-		Website:             optionalHTTPURL(p.Website),
-		OpenToWork:          p.OpenToWork,
-		Hiring:              p.Hiring,
-		About:               p.About,
-		TopSkills:           topSkills,
-		Featured:            featured,
-		Activity:            activity,
-		Experience:          experience,
-		Education:           education,
-		Certifications:      certifications,
-		Skills:              skills,
-		Languages:           languages,
-		Projects:            projects,
-		Volunteering:        volunteering,
-		Publications:        publications,
-		Honors:              honors,
-		Recommendations:     recommendations,
-		Interests:           interests,
+		Slug:                     p.Slug,
+		URL:                      baseURL + "/in/" + p.Slug + "/",
+		Name:                     p.Name,
+		Pronouns:                 p.Pronouns,
+		Verified:                 p.Verified,
+		Premium:                  p.Premium,
+		TopVoice:                 p.TopVoice,
+		ConnectionDegree:         p.ConnectionDegree,
+		Headline:                 p.Headline,
+		Location:                 p.Location,
+		ProfileImageURL:          p.ProfileImageURL,
+		BackgroundImageURL:       p.BackgroundImageURL,
+		FollowersLabel:           p.FollowersLabel,
+		FollowersCount:           p.FollowersCount,
+		ConnectionsLabel:         p.ConnectionsLabel,
+		CurrentCompanyLabel:      p.CurrentCompanyLabel,
+		EducationLabel:           p.EducationLabel,
+		Website:                  optionalHTTPURL(p.Website),
+		OpenToWork:               p.OpenToWork,
+		Hiring:                   p.Hiring,
+		About:                    p.About,
+		TopSkills:                topSkills,
+		Featured:                 featured,
+		Activity:                 activity,
+		Experience:               experience,
+		Education:                education,
+		Certifications:           certifications,
+		Skills:                   skills,
+		Languages:                languages,
+		Projects:                 projects,
+		Volunteering:             volunteering,
+		Publications:             publications,
+		Honors:                   honors,
+		Recommendations:          recommendations,
+		Interests:                interests,
+		DetailsSectionsAvailable: detailsSectionsAvailable,
+		ListsMayBeTruncated:      p.ListsMayBeTruncated,
 	}, nil
+}
+
+func validateDetailsSectionsAvailable(op string, raw []string, listsMayBeTruncated bool) ([]string, error) {
+	if len(raw) > 7 {
+		return nil, contractError(op, "details_sections_available exceeds max items", nil)
+	}
+	if len(raw) > 0 && !listsMayBeTruncated {
+		return nil, contractError(op, "details_sections_available requires lists_may_be_truncated", nil)
+	}
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	out := make([]string, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	for i, section := range raw {
+		if !ValidProfileDetailSection(section) {
+			return nil, contractError(op, "invalid item in details_sections_available", nil)
+		}
+		if _, exists := seen[section]; exists {
+			return nil, contractError(op, "duplicate item in details_sections_available", nil)
+		}
+		seen[section] = struct{}{}
+		out[i] = section
+	}
+	return out, nil
 }
 
 func validateNonEmptyStrings(op, field string, raw []string, limit int) ([]string, error) {

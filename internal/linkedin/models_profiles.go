@@ -37,6 +37,10 @@ type Profile struct {
 	Honors              []ProfileHonor          `json:"honors,omitempty"`
 	Recommendations     []ProfileRecommendation `json:"recommendations,omitempty"`
 	Interests           []ProfileInterest       `json:"interests,omitempty"`
+	// DetailsSectionsAvailable lists detail routes linked from the rendered
+	// profile. Their presence means the corresponding inline list may be partial.
+	DetailsSectionsAvailable []string `json:"details_sections_available,omitempty"`
+	ListsMayBeTruncated      bool     `json:"lists_may_be_truncated,omitempty"`
 }
 
 // ProfileFeaturedItem describes an item pinned in a profile's Featured section.

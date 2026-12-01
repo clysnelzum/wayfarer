@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/clysnelzum/wayfarer/internal/linkedin"
@@ -14,6 +15,8 @@ type Service interface {
 	Jobs(ctx context.Context, query linkedin.JobQuery) (linkedin.JobResults, error)
 	JobLocations(ctx context.Context, query string) (linkedin.JobLocations, error)
 	JobCompanies(ctx context.Context, query string) (linkedin.JobCompanies, error)
+	PeopleSearch(ctx context.Context, query string, page int) (linkedin.PeopleSearchResults, error)
+	CompanySearch(ctx context.Context, query string, page int) (linkedin.CompanySearchResults, error)
 	Job(ctx context.Context, id string) (linkedin.Job, error)
 	Profile(ctx context.Context, slug string) (linkedin.Profile, error)
 	Company(ctx context.Context, slug string) (linkedin.Company, error)
@@ -23,8 +26,10 @@ type Service interface {
 type Option func(*handlerConfig)
 
 type handlerConfig struct {
-	logger *slog.Logger
-	now    func() time.Time
+	logger      *slog.Logger
+	now         func() time.Time
+	allowPublic bool
+	corsOrigins []string
 }
 
 // WithLogger sets the structured logger used for request logs, panic recovery,
@@ -43,6 +48,28 @@ func WithClock(now func() time.Time) Option {
 	return func(cfg *handlerConfig) {
 		if now != nil {
 			cfg.now = now
+		}
+	}
+}
+
+// WithAllowPublic enables dual-mode access where public LinkedIn content
+// routes are accessible without authentication while private account routes
+// continue to require a valid token.
+func WithAllowPublic(allow bool) Option {
+	return func(cfg *handlerConfig) {
+		cfg.allowPublic = allow
+	}
+}
+
+// WithCORSOrigins configures the allowed CORS origins. When empty, loopback
+// HTTP origins (localhost, 127.0.0.1, [::1]) are allowed by default.
+func WithCORSOrigins(origins []string) Option {
+	return func(cfg *handlerConfig) {
+		cfg.corsOrigins = nil
+		for _, o := range origins {
+			if trimmed := strings.TrimSpace(o); trimmed != "" {
+				cfg.corsOrigins = append(cfg.corsOrigins, trimmed)
+			}
 		}
 	}
 }

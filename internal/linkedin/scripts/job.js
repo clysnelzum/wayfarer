@@ -18,12 +18,15 @@
   }
   let description = '';
   let descriptionBox;
+  let expandLabel = '';
   for (let section = prefix.parentElement, i = 0; section && section !== main && i < 4; section = section.parentElement, i++) {
     if (section.querySelectorAll('h2,[role="heading"]').length !== 1) break;
     description = section.innerText.trim().slice(prefix.innerText.trim().length).trim();
     if (description) {
       const boxes = [...section.querySelectorAll('[data-testid="expandable-text-box"]')].filter(visible);
       if (boxes.length === 1) descriptionBox = boxes[0];
+      const buttons = [...section.querySelectorAll('[data-testid="expandable-text-button"]')].filter(visible);
+      if (buttons.length === 1) expandLabel = buttons[0].innerText.trim();
       break;
     }
   }
@@ -32,8 +35,11 @@
   const title = metadata.length >= 3 ? clean(metadata[0]) : '';
   const company = metadata.length >= 3 ? clean(metadata.slice(1, -1).join(' | ')) : '';
   if (!title || !company) return null;
+  if (expandLabel && description.endsWith(expandLabel)) {
+    description = description.slice(0, -expandLabel.length).trimEnd();
+  }
   const job = {id, title, company, url: `https://www.linkedin.com/jobs/view/${id}/`,
-    description: description.replace(/\n\s*(?:…\s*)?(?:más|more|see more|ver más)\s*$/i, '').slice(0, 50000)};
+    description: description.slice(0, 50000)};
 
   if (descriptionBox) {
     const blocks = readDescriptionBlocks(descriptionBox);
@@ -96,7 +102,7 @@
   }
   if (has(/^(?:guardado|saved|quitar de (?:tus )?empleos guardados|unsave (?:this )?job)$/i)) job.saved = true;
   else if (has(/^(?:guardar empleo|save (?:this )?job)$/i)) job.saved = false;
-  if ([...main.querySelectorAll('[aria-label]')].some(e => beforeDescription(e) && /^(?:empleo verificado|verified job)$/i.test(clean(e.getAttribute('aria-label'))))) job.verified = true;
+  if ([...main.querySelectorAll('[aria-label]')].some(e => visible(e) && beforeDescription(e) && /^(?:empleo verificado|verified job)$/i.test(clean(e.getAttribute('aria-label'))))) job.verified = true;
 
   // Read the visible alert switch. Do not click it or infer a state from
   // the absence of the section.

@@ -293,6 +293,8 @@ func TestProfileAndCompanyOptionalExternalURLs(t *testing.T) {
 	profilePayload := `{"profile":{
 		"slug":"example-person",
 		"name":"Example Person",
+		"details_sections_available":["experience","certifications"],
+		"lists_may_be_truncated":true,
 		"website":"https://example.com/?discount=50%",
 		"featured":[
 			{"title":"Bad link","type":"Link","url":"https://example.com/50%"},
@@ -341,6 +343,10 @@ func TestProfileAndCompanyOptionalExternalURLs(t *testing.T) {
 	if p.Website != "" {
 		t.Fatalf("expected malformed profile website to be omitted, got %q", p.Website)
 	}
+	if !p.ListsMayBeTruncated || len(p.DetailsSectionsAvailable) != 2 ||
+		p.DetailsSectionsAvailable[0] != "experience" || p.DetailsSectionsAvailable[1] != "certifications" {
+		t.Fatalf("expected detail-route truncation signal, got %+v", p)
+	}
 	if len(p.Featured) != 2 || p.Featured[0].URL != "" || p.Featured[1].URL != "https://example.com/good" {
 		t.Fatalf("unexpected featured items: %+v", p.Featured)
 	}
@@ -363,5 +369,55 @@ func TestProfileAndCompanyOptionalExternalURLs(t *testing.T) {
 	}
 	if len(co.Locations) != 2 || co.Locations[0].MapURL != "" || co.Locations[1].MapURL != "https://maps.example.com/branch" {
 		t.Fatalf("unexpected company locations: %+v", co.Locations)
+	}
+}
+
+func TestProfileDetailsSectionsAvailableContract(t *testing.T) {
+	tests := []struct {
+		name      string
+		sections  []string
+		truncated bool
+		wantErr   bool
+	}{
+		{name: "valid up to seven", sections: []string{
+			"experience", "education", "skills", "certifications", "projects", "recommendations", "interests",
+		}, truncated: true},
+		{name: "empty without truncation", sections: nil},
+		{name: "link without truncation", sections: []string{"projects"}, wantErr: true},
+		{name: "invalid section", sections: []string{"unknown-section"}, truncated: true, wantErr: true},
+		{name: "duplicate section", sections: []string{"projects", "projects"}, truncated: true, wantErr: true},
+		{name: "more than seven", sections: []string{
+			"experience", "education", "skills", "certifications", "projects", "recommendations", "interests", "projects",
+		}, truncated: true, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			payload, err := json.Marshal(map[string]any{
+				"profile": map[string]any{
+					"slug":                       "example-person",
+					"name":                       "Example Person",
+					"details_sections_available": tt.sections,
+					"lists_may_be_truncated":     tt.truncated,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := mustNewClient(t, readerFunc(func(context.Context, string, string) (json.RawMessage, error) {
+				return payload, nil
+			}))
+			got, err := client.Profile(context.Background(), "example-person")
+			if tt.wantErr {
+				assertContractError(t, err)
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected profile contract error: %v", err)
+			}
+			if len(got.DetailsSectionsAvailable) != len(tt.sections) {
+				t.Fatalf("sections mismatch: got %v, want %v", got.DetailsSectionsAvailable, tt.sections)
+			}
+		})
 	}
 }

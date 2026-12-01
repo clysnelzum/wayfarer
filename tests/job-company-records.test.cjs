@@ -24,8 +24,9 @@ const data = (column, records = {}) => [
 test('observes only the company response for the typed query and restores fetch', async () => {
   const query = 'Example';
   const replies = [];
-  const nativeFetch = async (_url, init) => {
-    const reply = new Response(init?.body || '', {headers: {'content-type': 'application/octet-stream'}});
+  const nativeFetch = async (url, init) => {
+    const body = init?.body ?? (url instanceof Request ? await url.clone().text() : '');
+    const reply = new Response(body, {headers: {'content-type': 'application/octet-stream'}});
     replies.push(reply);
     return reply;
   };
@@ -43,7 +44,7 @@ test('observes only the company response for the typed query and restores fetch'
       calls = Promise.all([
         window.fetch('/other', {method: 'POST', body: body(query)}),
         window.fetch(request, {method: 'POST', body: body('stale')}),
-        window.fetch(request, {method: 'POST', body: body(query)}),
+        window.fetch(new Request(`https://www.linkedin.com${request}`, {method: 'POST', body: body(query)})),
       ]);
       return true;
     },

@@ -27,6 +27,19 @@ test('recognizes the exact invalid-ID page without mistaking a generic error for
   assert.equal(extract(node(copy, {}, {[headings]: []})), null);
 });
 
+test('preserves authored final words and removes only an actual expand control', () => {
+  const prefix = node('About the job');
+  const section = node('About the job\nLearn\nmore', {}, {[headings]: [prefix]});
+  prefix.parentElement = section;
+  const main = node('', {}, {[headings]: [prefix]});
+  assert.equal(extract(main).job.description, 'Learn\nmore');
+  section.innerText = 'About the job\nDetails\nmore';
+  const button = node('more');
+  section.querySelectorAll = selector =>
+    selector === headings ? [prefix] : selector === '[data-testid="expandable-text-button"]' ? [button] : [];
+  assert.equal(extract(main).job.description, 'Details');
+});
+
 test('extracts pay only from same-listing header chips and reads the scoped alert without clicking', () => {
   const prefix = node('Acerca del empleo');
   prefix.parentElement = node('Acerca del empleo\nEste empleo ya no está disponible.', {}, {[headings]: [prefix]});
@@ -53,4 +66,16 @@ test('extracts pay only from same-listing header chips and reads the scoped aler
   assert.equal(conflictingPay.similar_job_alert_enabled, true);
   const withoutAlert = extract(node(prefix.parentElement.innerText, {}, {[headings]: [prefix]})).job;
   assert.equal(withoutAlert.similar_job_alert_enabled, undefined);
+});
+
+test('does not treat a hidden verified-job marker as visible listing metadata', () => {
+  const prefix = node('About the job');
+  prefix.parentElement = node('About the job\nBuild reliable systems', {}, {[headings]: [prefix]});
+  const hiddenMarker = {...node('', {'aria-label': 'Verified job'}), getClientRects: () => []};
+  const main = node(prefix.parentElement.innerText, {}, {
+    [headings]: [prefix],
+    '[aria-label]': [hiddenMarker],
+  });
+
+  assert.equal(extract(main).job.verified, undefined);
 });

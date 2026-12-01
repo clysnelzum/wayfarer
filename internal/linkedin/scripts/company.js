@@ -7,6 +7,7 @@
 
   const clean = e => (typeof e === 'string' ? e : e?.innerText || '')?.replace(/\s+/g, ' ').trim() || '';
   const cleanMultiline = e => (typeof e === 'string' ? e : e?.innerText || '').replace(/\r\n/g, '\n').trim();
+  const limitCodePoints = (s, max) => Array.from(s).slice(0, max).join('');
   const visible = e => Boolean(e && e.getClientRects().length > 0);
   const safeURL = (raw, allowedHost) => {
     if (!raw || typeof raw !== 'string') return '';
@@ -52,6 +53,9 @@
   if (topCard) {
     const tagline = clean(topCard.querySelector('.org-top-card-summary__tagline')).slice(0, 500);
     if (tagline) company.tagline = tagline;
+
+    const rankingEl = [...topCard.querySelectorAll('.artdeco-entity-lockup__title')].find(el => visible(el) && clean(el));
+    if (rankingEl) company.ranking_label = limitCodePoints(clean(rankingEl), 300);
 
     if (topCard.querySelector('[aria-label="Verificado"], [aria-label="Verified"], svg[data-test-icon^="verified-"], svg[data-test-icon-v2^="shield-check-"]')) {
       company.verified = true;
@@ -257,6 +261,29 @@
     const commitments = [];
     const seenCommitments = new Set();
     const stripMore = s => s.replace(/(?:\s*(?:\.\.\.|…))?\s*(?:ver más|see more|mostrar más|show more|más|more)\s*$/i, '').trim();
+    const readCommitmentResources = sub => {
+      const resources = [];
+      const seen = new Set();
+      for (const a of sub.querySelectorAll('a[href]')) {
+        if (!visible(a)) continue;
+        const url = safeURL(hrefOf(a));
+        if (!url) continue;
+        let parsedURL;
+        try { parsedURL = new URL(url); } catch {}
+        const host = parsedURL?.hostname || '';
+        const isLinkedIn = /(^|\.)linkedin\.com$/i.test(host);
+        const isPublicLearningLink = isLinkedIn && /^\/learning\/[A-Za-z0-9][A-Za-z0-9-]*(?:\/|$)/i.test(parsedURL.pathname);
+        if (isLinkedIn && !isPublicLearningLink) continue;
+        const lines = (a.innerText || '').split('\n').map(clean).filter(Boolean);
+        const title = limitCodePoints(lines[0] || '', 300);
+        if (!title || seen.has(url)) continue;
+        seen.add(url);
+        const description = limitCodePoints(lines.slice(1).join(' '), 1000);
+        resources.push({title, url, ...(description ? {description} : {})});
+        if (resources.length >= 10) break;
+      }
+      return resources;
+    };
     const subs = [...commitmentsSection.querySelectorAll('section[data-view-name^="org-member-commitment-"]')].filter(visible);
     if (subs.length > 0) {
       for (const sub of subs) {
@@ -265,7 +292,8 @@
         seenCommitments.add(title);
         const bodyEl = sub.querySelector('.org-commitment-description__body, [class*="commitment-description__body"]') || sub.querySelector('p');
         const desc = stripMore(clean(bodyEl)).slice(0, 2000);
-        commitments.push({title, ...(desc ? {description: desc} : {})});
+        const resources = readCommitmentResources(sub);
+        commitments.push({title, ...(desc ? {description: desc} : {}), ...(resources.length ? {resources} : {})});
         if (commitments.length >= 10) break;
       }
     } else {
@@ -291,7 +319,10 @@
     .pop();
   if (locCard) {
     const hm = clean(locCard.querySelector('h3, h2')).match(locHeadingRe);
-    if (hm?.[1]) company.locations_count = Number(hm[1]);
+    if (hm?.[1]) {
+      const count = Number(hm[1]);
+      if (Number.isSafeInteger(count)) company.locations_count = count;
+    }
   }
   const locations = [];
   if (locCard) {
@@ -355,25 +386,36 @@
         : undefined;
       if (Number.isSafeInteger(fc) && fc >= 0) company.followers_count = fc;
     }
-    if (!locations.length && Array.isArray(org.groupedLocations)) {
+    if (locations.length < 50 && Array.isArray(org.groupedLocations)) {
       for (const locGroup of org.groupedLocations) {
+        if (locations.length >= 50) break;
         if (!locGroup || typeof locGroup !== 'object') continue;
         const label = clean(locGroup.localizedName || '').slice(0, 200);
         const groupLocs = Array.isArray(locGroup.locations) ? locGroup.locations : [];
         for (const loc of groupLocs) {
+          if (locations.length >= 50) break;
           if (!loc || typeof loc !== 'object') continue;
           const addr = loc.address && typeof loc.address === 'object' ? loc.address : {};
-          const address = clean([addr.line1, addr.line2, addr.city, addr.geographicArea, addr.postalCode, addr.country]
+          const street = loc.streetAddressOptOut === true ? [] : [addr.line1, addr.line2];
+          const address = clean([...street, addr.city, addr.geographicArea, addr.postalCode, addr.country]
             .filter(v => typeof v === 'string' && v.trim()).join(', ')).slice(0, 500);
           if (!address && !label) continue;
-          locations.push({
+          const location = {
             ...(label ? {label} : {}),
             ...(address ? {address} : {}),
             ...(loc.headquarter ? {is_headquarters: true} : {}),
-          });
-          if (locations.length >= 50) break;
+          };
+          const addressKey = address.replace(/\s+/g, ' ').trim().toLowerCase();
+          const duplicate = addressKey
+            ? locations.find(existing => existing.address &&
+              existing.address.replace(/\s+/g, ' ').trim().toLowerCase() === addressKey)
+            : null;
+          if (duplicate) {
+            if (location.is_headquarters) duplicate.is_headquarters = true;
+          } else {
+            locations.push(location);
+          }
         }
-        if (locations.length >= 50) break;
       }
     }
   }
@@ -382,6 +424,10 @@
     if (Number.isSafeInteger(fc) && fc >= 0) company.followers_count = fc;
   }
   if (locations.length) company.locations = locations;
+  if (locations.length >= 50 ||
+      (Number.isSafeInteger(company.locations_count) && company.locations_count > locations.length)) {
+    company.locations_may_be_truncated = true;
+  }
 
   // Aside: Affiliated / Showcase Pages & Similar Pages
   const readRelatedPages = (card, target, seen) => {

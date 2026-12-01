@@ -340,24 +340,42 @@ func (b *Browser) ReadRendered(ctx context.Context, pageURL, expression string) 
 	return b.ReadPage(ctx, pageURL, expression, ReadOptions{Rendered: true})
 }
 
+func (b *Browser) acquireSlot(ctx context.Context) error {
+	if b.isClosed() {
+		return ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case b.slots <- struct{}{}:
+		return nil
+	default:
+		return ErrBusy
+	}
+}
+
+func (b *Browser) releaseSlot() {
+	<-b.slots
+}
+
+func (b *Browser) ensureConnected(ctx context.Context) (*cdp, error) {
+	return b.acquire(ctx)
+}
+
 // ReadPage navigates a temporary tab to pageURL and polls expression until it
 // resolves to a non-null JSON value, an error occurs, or ctx expires.
 func (b *Browser) ReadPage(ctx context.Context, pageURL, expression string, opts ReadOptions) (json.RawMessage, error) {
 	if err := b.validateURL(pageURL); err != nil {
 		return nil, err
 	}
-	if b.isClosed() {
-		return nil, ErrClosed
+	if err := b.acquireSlot(ctx); err != nil {
+		return nil, err
 	}
-	select {
-	case b.slots <- struct{}{}:
-		defer func() { <-b.slots }()
-	default:
-		return nil, ErrBusy
-	}
+	defer b.releaseSlot()
 	ctx, cancel := context.WithTimeout(ctx, b.timeoutFor(opts))
 	defer cancel()
-	c, err := b.acquire(ctx)
+	c, err := b.ensureConnected(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -411,12 +429,16 @@ func (b *Browser) timeoutFor(opts ReadOptions) time.Duration {
 }
 
 func createTemporaryTarget(c *cdp) (string, error) {
+	return createTarget(c, true)
+}
+
+func createTarget(c *cdp, background bool) (string, error) {
 	var target struct{ TargetID string }
 	// Once creation is sent, wait briefly for the target ID even if the
 	// caller leaves, so the tab can still be closed.
 	create, stopCreate := context.WithTimeout(context.Background(), 2*time.Second)
 	defer stopCreate()
-	if err := c.call(create, "", "Target.createTarget", map[string]any{"url": "about:blank", "background": true}, &target); err != nil {
+	if err := c.call(create, "", "Target.createTarget", map[string]any{"url": "about:blank", "background": background}, &target); err != nil {
 		return "", err
 	}
 	if target.TargetID == "" {

@@ -37,16 +37,18 @@ async query => {
   const deadline = performance.now() + 4500;
   do {
     await pause(220);
-    if (!textbox() || textbox().innerText.trim() !== query) return null;
+    const currentInput = textbox();
+    if (!currentInput || currentInput.innerText.trim() !== query) return null;
     const items = new Map();
     for (const a of document.querySelectorAll('a[href*="geoId="]')) {
       if (!visible(a)) continue;
-      const u = new URL(a.href);
+      let u;
+      try { u = new URL(a.href); } catch { continue; }
       const id = u.searchParams.get('geoId');
       const label = clean(a.innerText);
       if (u.origin === location.origin && u.pathname === '/jobs/search-results/' &&
           u.searchParams.get('origin') === 'JOB_SEARCH_PAGE_LOCATION_AUTOCOMPLETE' && /^[1-9]\d{0,11}$/.test(id || '') && label) {
-        items.set(id, {id, name: label.slice(0, 300)});
+        if (!items.has(id)) items.set(id, {id, name: label.slice(0, 300)});
       }
       if (items.size >= 15) break;
     }

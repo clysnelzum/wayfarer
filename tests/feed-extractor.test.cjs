@@ -251,8 +251,9 @@ function runFeed(url, rootEl, requestedLimit = 0, options = {}) {
   };
   const context = {
     URL,
+    URLSearchParams,
     Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
-    location: { origin: parsed.origin, pathname: parsed.pathname },
+    location: { origin: parsed.origin, pathname: parsed.pathname, search: parsed.search },
     innerHeight: options.innerHeight ?? 800,
     performance: { now: () => now },
     setTimeout: (fn, ms = 0) => {
@@ -346,6 +347,36 @@ test('extracts initial feed items, sort, author kinds, clean URLs, hashtags, and
   const topRes = await runFeed(`${origin}/feed/`, noMoreMain, 0);
   assert.equal(topRes.sort, 'top');
   assert.equal(topRes.has_more, undefined);
+});
+
+test('excludes the native expand control from content without clicking it or stripping authored text', async () => {
+  let clicks = 0;
+  const collapsed = makeCard('update-card-focusexpand123FeedType_MAIN_FEED', { content: null });
+  const body = collapsed.firstElementChild;
+  const button = el('button', {
+    attrs: { 'data-testid': 'expandable-text-button' },
+    innerText: '… más',
+    onClick: () => { clicks++; },
+  });
+  const box = el('span', { attrs: { 'data-testid': 'expandable-text-box' } },
+    el('span', { innerText: 'Authored text … más' }), button);
+  box.parentElement = body;
+  body.children.push(box);
+  const hidden = makeCard('update-card-focushidden123FeedType_MAIN_FEED', { content: null });
+  const hiddenBox = el('span', { attrs: { 'data-testid': 'expandable-text-box' }, innerText: 'A literal … more' },
+    el('button', { hidden: true, attrs: { 'data-testid': 'expandable-text-button' }, innerText: '… more' }));
+  hiddenBox.parentElement = hidden.firstElementChild;
+  hidden.firstElementChild.children.push(hiddenBox);
+  const main = el('main', {}, el('div', { attrs: { role: 'list' } },
+    collapsed,
+    makeCard('update-card-focusliteral12FeedType_MAIN_FEED', { content: 'A literal … más' }),
+    hidden,
+  ));
+  const got = await runFeed(`${origin}/feed/foryou/`, main);
+  assert.equal(got.items[0].content, 'Authored text … más');
+  assert.equal(got.items[1].content, 'A literal … más');
+  assert.equal(got.items[2].content, 'A literal … more');
+  assert.equal(clicks, 0);
 });
 
 test('marks sponsored only from header labels ahead of content and filters media and abbreviated engagement', async () => {
@@ -508,4 +539,31 @@ test('reports budget_reached after 4 load-more cycles with fewer items than requ
   assert.equal(res.load_status, 'budget_reached');
   assert.equal(res.items.length, 5);
   assert.equal(res.has_more, true);
+});
+
+test('extracts activity_id from replaceableComment_urn or activity link and detects chronological query sort', async () => {
+  const commentCard = makeCard('update-card-focuscomment12FeedType_MAIN_FEED', {
+    postHref: '',
+    extra: [
+      el('div', {
+        attrs: {
+          componentkey: 'replaceableComment_urn:li:comment:(activity:7312345678901234567,987654321)',
+        },
+      }),
+    ],
+  });
+  const linkCard = makeCard('update-card-focuslinkcard12FeedType_MAIN_FEED', {
+    postHref: `${origin}/feed/update/urn:li:activity:7398765432109876543/?tracking=xyz`,
+  });
+  const plainCard = makeCard('update-card-focusplain1234FeedType_MAIN_FEED', {
+    postHref: '',
+  });
+  const list = el('div', { attrs: { role: 'list' } }, commentCard, linkCard, plainCard);
+  const main = el('main', {}, list);
+
+  const got = await runFeed(`${origin}/feed/?sortOrder=chronological`, main, 0);
+  assert.equal(got.sort, 'recent');
+  assert.equal(got.items[0].activity_id, '7312345678901234567');
+  assert.equal(got.items[1].activity_id, '7398765432109876543');
+  assert.equal(got.items[2].activity_id, undefined);
 });

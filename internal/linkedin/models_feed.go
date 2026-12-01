@@ -14,6 +14,7 @@ type FeedResults struct {
 // FeedItem represents a single rendered card from the LinkedIn feed.
 type FeedItem struct {
 	ID             string          `json:"id"`
+	ActivityID     string          `json:"activity_id,omitempty"`
 	Text           string          `json:"text"`
 	Content        string          `json:"content"`
 	URL            string          `json:"url,omitempty"`
