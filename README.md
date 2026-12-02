@@ -1,5 +1,7 @@
 # Wayfarer v2
 
+> **Versions:** This document covers **v2** (stateless RESTful API gateway with zero external Go dependencies). For the **v1** local Chrome CDP proxy architecture, see [README.v1.md](README.v1.md) or checkout tag `v1`.
+
 Wayfarer is a 100% stateless, RESTful HTTP/JSON API gateway for alternative frontends, written in pure Go standard library with zero external dependencies. It sits in front of one or more upstream execution workers and adds caching, request coalescing, rate limiting, session routing, and CORS enforcement.
 
 ## Key Capabilities
