@@ -9,27 +9,36 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/clysnelzum/wayfarer/docs"
 	"github.com/clysnelzum/wayfarer/internal/api"
-	"github.com/clysnelzum/wayfarer/internal/chrome"
-	"github.com/clysnelzum/wayfarer/internal/linkedin"
-	"github.com/clysnelzum/wayfarer/internal/linkedin/scripts"
+	"github.com/clysnelzum/wayfarer/internal/cache"
+	"github.com/clysnelzum/wayfarer/internal/ratelimit"
+	"github.com/clysnelzum/wayfarer/internal/worker"
+)
+
+const (
+	defaultListenAddr = "127.0.0.1:8765"
+	defaultCacheSize  = 2048
+	defaultRateLimit  = 120
 )
 
 type config struct {
-	ListenAddr  string
-	APIToken    string
-	ChromeWS    string
-	ScriptsDir  string
-	AllowPublic bool
-	CORSOrigins []string
+	ListenAddr       string
+	AllowNonLoopback bool
+	Workers          []string
+	WorkerSecret     string
+	CORSOrigins      []string
+	CacheSize        int
+	RateLimit        int
+	MediaSecret      string
 }
 
 func parseBoolEnv(v string) bool {
@@ -57,57 +66,30 @@ func parseCSVList(v string) []string {
 	return out
 }
 
-// discoverChromeWS searches standard Chrome/Chromium config directories for
-// a DevToolsActivePort file and returns its browser WebSocket URL.
-func discoverChromeWS() (string, error) {
-	return discoverChromeWSWithEnv(os.Getenv)
+func parsePositiveIntEnv(name, raw string, fallback int) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s must be a positive integer", name)
+	}
+	return n, nil
 }
 
-func discoverChromeWSWithEnv(getenv func(string) string) (string, error) {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-	var candidates []string
-	if xdg := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); xdg != "" {
-		candidates = append(candidates, filepath.Join(xdg, "google-chrome", "DevToolsActivePort"))
-	}
-	if home := strings.TrimSpace(getenv("HOME")); home != "" {
-		candidates = append(candidates,
-			filepath.Join(home, ".config", "google-chrome", "DevToolsActivePort"),
-			filepath.Join(home, ".config", "chromium", "DevToolsActivePort"),
-		)
-	}
-	for _, path := range candidates {
-		if ws, ok := readDevToolsActivePort(path); ok {
-			return ws, nil
+func validateWorkerEndpoint(endpoint string) error {
+	if strings.HasPrefix(endpoint, "unix://") {
+		if strings.TrimPrefix(endpoint, "unix://") == "" {
+			return fmt.Errorf("invalid worker endpoint %q: empty unix socket path", endpoint)
 		}
+		return nil
 	}
-	return "", errors.New("WAYFARER_CHROME_WS is not set and no Chrome DevToolsActivePort file was found; enable chrome://inspect/#remote-debugging in Chrome or set WAYFARER_CHROME_WS")
-}
-
-func readDevToolsActivePort(path string) (string, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", false
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("invalid worker endpoint %q (expected http://, https://, or unix://)", endpoint)
 	}
-	var nonEmpty []string
-	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			nonEmpty = append(nonEmpty, trimmed)
-		}
-	}
-	if len(nonEmpty) < 2 {
-		return "", false
-	}
-	portStr, wsPath := nonEmpty[0], nonEmpty[1]
-	port, err := strconv.Atoi(portStr)
-	if err != nil || port <= 0 || port > 65535 {
-		return "", false
-	}
-	if !strings.HasPrefix(wsPath, "/devtools/browser/") {
-		return "", false
-	}
-	return fmt.Sprintf("ws://127.0.0.1:%d%s", port, wsPath), true
+	return nil
 }
 
 func parseConfig(args []string, getenv func(string) string) (config, error) {
@@ -115,114 +97,108 @@ func parseConfig(args []string, getenv func(string) string) (config, error) {
 		getenv = os.Getenv
 	}
 
+	listenDefault := strings.TrimSpace(getenv("WAYFARER_LISTEN"))
+	if listenDefault == "" {
+		listenDefault = defaultListenAddr
+	}
+
+	cacheSizeDefault, err := parsePositiveIntEnv("WAYFARER_CACHE_SIZE", getenv("WAYFARER_CACHE_SIZE"), defaultCacheSize)
+	if err != nil {
+		return config{}, err
+	}
+
+	rateLimitDefault, err := parsePositiveIntEnv("WAYFARER_RATE_LIMIT", getenv("WAYFARER_RATE_LIMIT"), defaultRateLimit)
+	if err != nil {
+		return config{}, err
+	}
+
 	fs := flag.NewFlagSet("wayfarer", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
 	var cfg config
+	var workersRaw string
 	var corsOriginsRaw string
-	fs.StringVar(&cfg.ListenAddr, "listen", "127.0.0.1:8765", "loopback HTTP listen address")
-	fs.StringVar(&cfg.ScriptsDir, "scripts-dir", getenv("WAYFARER_SCRIPTS_DIR"), "optional directory of LinkedIn extractor JS overrides")
-	fs.BoolVar(&cfg.AllowPublic, "allow-public", parseBoolEnv(getenv("WAYFARER_ALLOW_PUBLIC")), "allow unauthenticated access to public LinkedIn routes")
+
+	fs.StringVar(&cfg.ListenAddr, "listen", listenDefault, "HTTP listen address (loopback only unless -allow-non-loopback is set)")
+	fs.BoolVar(&cfg.AllowNonLoopback, "allow-non-loopback", parseBoolEnv(getenv("WAYFARER_ALLOW_NON_LOOPBACK")), "allow binding to non-loopback network interfaces")
+	fs.StringVar(&workersRaw, "workers", getenv("WAYFARER_WORKERS"), "comma-separated upstream execution worker endpoints (http://, https://, or unix://)")
 	fs.StringVar(&corsOriginsRaw, "cors-origins", getenv("WAYFARER_CORS_ORIGINS"), "comma-separated CORS allowed origins")
+	fs.IntVar(&cfg.CacheSize, "cache-size", cacheSizeDefault, "maximum in-memory LRU cache entries")
+	fs.IntVar(&cfg.RateLimit, "rate-limit", rateLimitDefault, "per-client-IP rate limit in requests per minute")
 
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
 
+	cfg.ListenAddr = strings.TrimSpace(cfg.ListenAddr)
 	host, portStr, err := net.SplitHostPort(cfg.ListenAddr)
 	if err != nil {
-		return config{}, fmt.Errorf("-listen must use a loopback IP and port: %w", err)
-	}
-	ip := net.ParseIP(host)
-	if ip == nil || !ip.IsLoopback() {
-		return config{}, errors.New("-listen must use a loopback IP and port")
+		return config{}, fmt.Errorf("-listen must use a valid host:port: %w", err)
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil || port < 0 || port > 65535 {
 		return config{}, errors.New("-listen must use a valid numeric port (0-65535)")
 	}
-
-	cfg.CORSOrigins = parseCSVList(corsOriginsRaw)
-
-	cfg.APIToken = strings.TrimSpace(getenv("WAYFARER_API_TOKEN"))
-	if cfg.APIToken != "" && len(cfg.APIToken) < 32 {
-		return config{}, errors.New("set WAYFARER_API_TOKEN to a random token of at least 32 characters")
-	}
-	if cfg.APIToken == "" {
-		// Dual-mode: public LinkedIn routes work without a static API token, while
-		// private routes require an in-memory LinkedIn session token from /v1/auth/login.
-		cfg.AllowPublic = true
+	if !cfg.AllowNonLoopback {
+		ip := net.ParseIP(host)
+		if ip == nil || !ip.IsLoopback() {
+			return config{}, errors.New("-listen must use a loopback IP and port unless -allow-non-loopback is set")
+		}
 	}
 
-	cfg.ChromeWS = strings.TrimSpace(getenv("WAYFARER_CHROME_WS"))
-	if cfg.ChromeWS == "" {
-		discovered, err := discoverChromeWSWithEnv(getenv)
-		if err != nil {
+	if cfg.CacheSize <= 0 {
+		return config{}, errors.New("-cache-size must be a positive integer")
+	}
+	if cfg.RateLimit <= 0 {
+		return config{}, errors.New("-rate-limit must be a positive integer")
+	}
+
+	cfg.Workers = parseCSVList(workersRaw)
+	if len(cfg.Workers) == 0 {
+		return config{}, errors.New("at least one upstream execution worker endpoint is required (-workers or WAYFARER_WORKERS)")
+	}
+	for _, ep := range cfg.Workers {
+		if err := validateWorkerEndpoint(ep); err != nil {
 			return config{}, err
 		}
-		cfg.ChromeWS = discovered
 	}
+
+	cfg.WorkerSecret = strings.TrimSpace(getenv("WAYFARER_WORKER_SECRET"))
+	if len(cfg.WorkerSecret) < 32 {
+		return config{}, errors.New("WAYFARER_WORKER_SECRET must be set to a secret of at least 32 characters")
+	}
+
+	cfg.CORSOrigins = parseCSVList(corsOriginsRaw)
+	cfg.MediaSecret = strings.TrimSpace(getenv("WAYFARER_MEDIA_SECRET"))
 
 	return cfg, nil
-}
-
-func loadScriptsRegistry(scriptsDir string) (*scripts.Registry, error) {
-	if scriptsDir == "" {
-		return scripts.NewRegistry()
-	}
-	info, err := os.Stat(scriptsDir)
-	if err != nil {
-		return nil, fmt.Errorf("scripts-dir %q: %w", scriptsDir, err)
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("scripts-dir %q is not a directory", scriptsDir)
-	}
-	return scripts.NewRegistry(scripts.WithOverrideFS(os.DirFS(scriptsDir)))
 }
 
 func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	return runWithReady(ctx, cfg, logger, nil)
 }
 
-func runWithReady(ctx context.Context, cfg config, logger *slog.Logger, ready func(addr string)) (retErr error) {
+func runWithReady(ctx context.Context, cfg config, logger *slog.Logger, ready func(addr string)) error {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 
-	reg, err := loadScriptsRegistry(cfg.ScriptsDir)
+	pool, err := worker.NewPool(cfg.Workers, cfg.WorkerSecret)
 	if err != nil {
 		return err
 	}
-	digests := reg.Digests()
-	logger.Info("loaded extractor scripts", "count", len(digests), "override_dir", cfg.ScriptsDir)
-	logger.Debug("extractor script digests", "digests", digests)
+	st := cache.New(cfg.CacheSize, nil)
+	lim := ratelimit.New(cfg.RateLimit, 0, nil)
 
-	browser, err := chrome.New(cfg.ChromeWS, chrome.WithAuthGuard(reg.AuthGuard()), chrome.WithLogger(logger))
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := browser.Close(); closeErr != nil {
-			retErr = errors.Join(retErr, fmt.Errorf("close chrome browser: %w", closeErr))
-		}
-	}()
-
-	client, err := linkedin.NewClient(browser, linkedin.WithScripts(reg), linkedin.WithLogger(logger))
-	if err != nil {
-		return err
-	}
-
-	if cfg.APIToken == "" {
-		logger.Info("Wayfarer running in webapp dual-mode (WAYFARER_API_TOKEN unset: public browsing + LinkedIn login session tokens)")
-	}
-
-	handler, err := api.NewHandler(
-		cfg.APIToken,
-		client,
-		api.WithLogger(logger),
-		api.WithAllowPublic(cfg.AllowPublic),
-		api.WithCORSOrigins(cfg.CORSOrigins),
-	)
+	handler, err := api.New(api.Config{
+		Workers:     pool,
+		Cache:       st,
+		Limiter:     lim,
+		OpenAPISpec: docs.OpenAPISpec,
+		CORSOrigins: cfg.CORSOrigins,
+		MediaSecret: cfg.MediaSecret,
+		Logger:      logger,
+	})
 	if err != nil {
 		return err
 	}
@@ -233,8 +209,8 @@ func runWithReady(ctx context.Context, cfg config, logger *slog.Logger, ready fu
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      95 * time.Second, // Allow rendered reads and tab cleanup to finish.
-		IdleTimeout:       30 * time.Second,
+		WriteTimeout:      45 * time.Second,
+		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
@@ -264,7 +240,12 @@ func runWithReady(ctx context.Context, cfg config, logger *slog.Logger, ready fu
 		}
 	}()
 
-	logger.Info("Wayfarer listening", "addr", ln.Addr().String())
+	logger.Info("Wayfarer v2 listening",
+		"addr", ln.Addr().String(),
+		"workers", len(cfg.Workers),
+		"cache_size", cfg.CacheSize,
+		"rate_limit_rpm", cfg.RateLimit,
+	)
 	serveErr := srv.Serve(ln)
 	close(serveDone)
 	if errors.Is(serveErr, http.ErrServerClosed) {

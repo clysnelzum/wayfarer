@@ -4,17 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
 
 const (
-	testToken    = "0123456789abcdef0123456789abcdef" // 32 chars
-	testChromeWS = "ws://127.0.0.1:9222/devtools/browser/test-id"
+	testWorkerSecret = "0123456789abcdef0123456789abcdef" // 32 chars
+	testWorkerURL    = "http://127.0.0.1:9001"
 )
 
 func mapGetenv(env map[string]string) func(string) string {
@@ -25,8 +22,8 @@ func mapGetenv(env map[string]string) func(string) string {
 
 func TestParseConfig(t *testing.T) {
 	baseEnv := map[string]string{
-		"WAYFARER_API_TOKEN": testToken,
-		"WAYFARER_CHROME_WS": testChromeWS,
+		"WAYFARER_WORKERS":       testWorkerURL,
+		"WAYFARER_WORKER_SECRET": testWorkerSecret,
 	}
 
 	tests := []struct {
@@ -37,13 +34,15 @@ func TestParseConfig(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "default listen",
+			name: "defaults with required worker config",
 			args: nil,
 			env:  baseEnv,
 			want: config{
-				ListenAddr: "127.0.0.1:8765",
-				APIToken:   testToken,
-				ChromeWS:   testChromeWS,
+				ListenAddr:   "127.0.0.1:8765",
+				Workers:      []string{testWorkerURL},
+				WorkerSecret: testWorkerSecret,
+				CacheSize:    defaultCacheSize,
+				RateLimit:    defaultRateLimit,
 			},
 		},
 		{
@@ -51,9 +50,11 @@ func TestParseConfig(t *testing.T) {
 			args: []string{"-listen", "127.0.0.1:0"},
 			env:  baseEnv,
 			want: config{
-				ListenAddr: "127.0.0.1:0",
-				APIToken:   testToken,
-				ChromeWS:   testChromeWS,
+				ListenAddr:   "127.0.0.1:0",
+				Workers:      []string{testWorkerURL},
+				WorkerSecret: testWorkerSecret,
+				CacheSize:    defaultCacheSize,
+				RateLimit:    defaultRateLimit,
 			},
 		},
 		{
@@ -61,58 +62,77 @@ func TestParseConfig(t *testing.T) {
 			args: []string{"-listen", "[::1]:9999"},
 			env:  baseEnv,
 			want: config{
-				ListenAddr: "[::1]:9999",
-				APIToken:   testToken,
-				ChromeWS:   testChromeWS,
+				ListenAddr:   "[::1]:9999",
+				Workers:      []string{testWorkerURL},
+				WorkerSecret: testWorkerSecret,
+				CacheSize:    defaultCacheSize,
+				RateLimit:    defaultRateLimit,
 			},
 		},
 		{
-			name: "scripts dir env fallback",
-			args: nil,
+			name: "WAYFARER_LISTEN env fallback and flag override",
+			args: []string{"-listen", "127.0.0.1:8888"},
 			env: map[string]string{
-				"WAYFARER_API_TOKEN":   testToken,
-				"WAYFARER_CHROME_WS":   testChromeWS,
-				"WAYFARER_SCRIPTS_DIR": "/env/scripts",
+				"WAYFARER_LISTEN":        "127.0.0.1:7777",
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": testWorkerSecret,
 			},
 			want: config{
-				ListenAddr: "127.0.0.1:8765",
-				APIToken:   testToken,
-				ChromeWS:   testChromeWS,
-				ScriptsDir: "/env/scripts",
+				ListenAddr:   "127.0.0.1:8888",
+				Workers:      []string{testWorkerURL},
+				WorkerSecret: testWorkerSecret,
+				CacheSize:    defaultCacheSize,
+				RateLimit:    defaultRateLimit,
 			},
 		},
 		{
-			name: "scripts dir flag overrides env",
-			args: []string{"-scripts-dir", "/flag/scripts"},
-			env: map[string]string{
-				"WAYFARER_API_TOKEN":   testToken,
-				"WAYFARER_CHROME_WS":   testChromeWS,
-				"WAYFARER_SCRIPTS_DIR": "/env/scripts",
-			},
-			want: config{
-				ListenAddr: "127.0.0.1:8765",
-				APIToken:   testToken,
-				ChromeWS:   testChromeWS,
-				ScriptsDir: "/flag/scripts",
-			},
-		},
-		{
-			name:    "non-loopback 0.0.0.0 rejected",
+			name:    "non-loopback 0.0.0.0 rejected by default",
 			args:    []string{"-listen", "0.0.0.0:8765"},
 			env:     baseEnv,
 			wantErr: true,
 		},
 		{
-			name:    "non-loopback lan ip rejected",
+			name:    "non-loopback lan ip rejected by default",
 			args:    []string{"-listen", "192.168.1.10:8765"},
 			env:     baseEnv,
 			wantErr: true,
 		},
 		{
-			name:    "hostname rejected",
+			name:    "hostname rejected by default",
 			args:    []string{"-listen", "localhost:8765"},
 			env:     baseEnv,
 			wantErr: true,
+		},
+		{
+			name: "non-loopback allowed with flag",
+			args: []string{"-allow-non-loopback", "-listen", "0.0.0.0:8765"},
+			env:  baseEnv,
+			want: config{
+				ListenAddr:       "0.0.0.0:8765",
+				AllowNonLoopback: true,
+				Workers:          []string{testWorkerURL},
+				WorkerSecret:     testWorkerSecret,
+				CacheSize:        defaultCacheSize,
+				RateLimit:        defaultRateLimit,
+			},
+		},
+		{
+			name: "non-loopback allowed with env",
+			args: nil,
+			env: map[string]string{
+				"WAYFARER_LISTEN":             "0.0.0.0:8765",
+				"WAYFARER_ALLOW_NON_LOOPBACK": "1",
+				"WAYFARER_WORKERS":            testWorkerURL,
+				"WAYFARER_WORKER_SECRET":      testWorkerSecret,
+			},
+			want: config{
+				ListenAddr:       "0.0.0.0:8765",
+				AllowNonLoopback: true,
+				Workers:          []string{testWorkerURL},
+				WorkerSecret:     testWorkerSecret,
+				CacheSize:        defaultCacheSize,
+				RateLimit:        defaultRateLimit,
+			},
 		},
 		{
 			name:    "missing port rejected",
@@ -145,135 +165,192 @@ func TestParseConfig(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "short token rejected",
-			args: nil,
+			name: "multiple workers across http https and unix",
+			args: []string{"-workers", "http://127.0.0.1:9001, https://worker.internal:9443, unix:///run/worker.sock"},
 			env: map[string]string{
-				"WAYFARER_API_TOKEN": "short-token-31-chars-0123456789",
-				"WAYFARER_CHROME_WS": testChromeWS,
-			},
-			wantErr: true,
-		},
-		{
-			name: "trimmed short token rejected",
-			args: nil,
-			env: map[string]string{
-				"WAYFARER_API_TOKEN": "   short   ",
-				"WAYFARER_CHROME_WS": testChromeWS,
-			},
-			wantErr: true,
-		},
-		{
-			name: "trimmed valid token accepted",
-			args: nil,
-			env: map[string]string{
-				"WAYFARER_API_TOKEN": "  " + testToken + "  ",
-				"WAYFARER_CHROME_WS": testChromeWS,
+				"WAYFARER_WORKER_SECRET": testWorkerSecret,
 			},
 			want: config{
-				ListenAddr: "127.0.0.1:8765",
-				APIToken:   testToken,
-				ChromeWS:   testChromeWS,
+				ListenAddr:   "127.0.0.1:8765",
+				Workers:      []string{"http://127.0.0.1:9001", "https://worker.internal:9443", "unix:///run/worker.sock"},
+				WorkerSecret: testWorkerSecret,
+				CacheSize:    defaultCacheSize,
+				RateLimit:    defaultRateLimit,
 			},
 		},
 		{
-			name: "missing token enables dual-mode allowPublic",
-			args: nil,
-			env: map[string]string{
-				"WAYFARER_CHROME_WS": testChromeWS,
-			},
-			want: config{
-				ListenAddr:  "127.0.0.1:8765",
-				APIToken:    "",
-				ChromeWS:    testChromeWS,
-				AllowPublic: true,
-			},
-		},
-		{
-			name: "allow-public flag with token set",
-			args: []string{"-allow-public"},
+			name: "workers flag overrides env",
+			args: []string{"-workers", "unix:///tmp/w1.sock"},
 			env:  baseEnv,
 			want: config{
-				ListenAddr:  "127.0.0.1:8765",
-				APIToken:    testToken,
-				ChromeWS:    testChromeWS,
-				AllowPublic: true,
+				ListenAddr:   "127.0.0.1:8765",
+				Workers:      []string{"unix:///tmp/w1.sock"},
+				WorkerSecret: testWorkerSecret,
+				CacheSize:    defaultCacheSize,
+				RateLimit:    defaultRateLimit,
 			},
 		},
 		{
-			name: "WAYFARER_ALLOW_PUBLIC=1 with token set",
+			name: "missing workers rejected",
 			args: nil,
 			env: map[string]string{
-				"WAYFARER_API_TOKEN":    testToken,
-				"WAYFARER_CHROME_WS":    testChromeWS,
-				"WAYFARER_ALLOW_PUBLIC": "1",
+				"WAYFARER_WORKER_SECRET": testWorkerSecret,
 			},
-			want: config{
-				ListenAddr:  "127.0.0.1:8765",
-				APIToken:    testToken,
-				ChromeWS:    testChromeWS,
-				AllowPublic: true,
-			},
+			wantErr: true,
 		},
 		{
-			name: "WAYFARER_ALLOW_PUBLIC=true with token set",
+			name:    "invalid worker scheme rejected",
+			args:    []string{"-workers", "ftp://127.0.0.1:9001"},
+			env:     baseEnv,
+			wantErr: true,
+		},
+		{
+			name:    "empty unix socket worker rejected",
+			args:    []string{"-workers", "unix://"},
+			env:     baseEnv,
+			wantErr: true,
+		},
+		{
+			name: "missing worker secret rejected",
 			args: nil,
 			env: map[string]string{
-				"WAYFARER_API_TOKEN":    testToken,
-				"WAYFARER_CHROME_WS":    testChromeWS,
-				"WAYFARER_ALLOW_PUBLIC": "true",
+				"WAYFARER_WORKERS": testWorkerURL,
+			},
+			wantErr: true,
+		},
+		{
+			name: "short worker secret rejected",
+			args: nil,
+			env: map[string]string{
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": "short-secret-31-chars-012345678",
+			},
+			wantErr: true,
+		},
+		{
+			name: "trimmed short worker secret rejected",
+			args: nil,
+			env: map[string]string{
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": "   short   ",
+			},
+			wantErr: true,
+		},
+		{
+			name: "trimmed valid worker secret accepted",
+			args: nil,
+			env: map[string]string{
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": "  " + testWorkerSecret + "  ",
 			},
 			want: config{
-				ListenAddr:  "127.0.0.1:8765",
-				APIToken:    testToken,
-				ChromeWS:    testChromeWS,
-				AllowPublic: true,
+				ListenAddr:   "127.0.0.1:8765",
+				Workers:      []string{testWorkerURL},
+				WorkerSecret: testWorkerSecret,
+				CacheSize:    defaultCacheSize,
+				RateLimit:    defaultRateLimit,
 			},
 		},
 		{
 			name: "cors-origins env fallback",
 			args: nil,
 			env: map[string]string{
-				"WAYFARER_API_TOKEN":    testToken,
-				"WAYFARER_CHROME_WS":    testChromeWS,
-				"WAYFARER_CORS_ORIGINS": "http://localhost:3000, https://app.example.com",
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": testWorkerSecret,
+				"WAYFARER_CORS_ORIGINS":  "http://localhost:3000, https://app.example.com",
 			},
 			want: config{
-				ListenAddr:  "127.0.0.1:8765",
-				APIToken:    testToken,
-				ChromeWS:    testChromeWS,
-				CORSOrigins: []string{"http://localhost:3000", "https://app.example.com"},
+				ListenAddr:   "127.0.0.1:8765",
+				Workers:      []string{testWorkerURL},
+				WorkerSecret: testWorkerSecret,
+				CORSOrigins:  []string{"http://localhost:3000", "https://app.example.com"},
+				CacheSize:    defaultCacheSize,
+				RateLimit:    defaultRateLimit,
 			},
 		},
 		{
 			name: "cors-origins flag overrides env",
 			args: []string{"-cors-origins", "http://127.0.0.1:5173,http://localhost:5173"},
 			env: map[string]string{
-				"WAYFARER_API_TOKEN":    testToken,
-				"WAYFARER_CHROME_WS":    testChromeWS,
-				"WAYFARER_CORS_ORIGINS": "http://localhost:3000",
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": testWorkerSecret,
+				"WAYFARER_CORS_ORIGINS":  "http://localhost:3000",
 			},
 			want: config{
-				ListenAddr:  "127.0.0.1:8765",
-				APIToken:    testToken,
-				ChromeWS:    testChromeWS,
-				CORSOrigins: []string{"http://127.0.0.1:5173", "http://localhost:5173"},
+				ListenAddr:   "127.0.0.1:8765",
+				Workers:      []string{testWorkerURL},
+				WorkerSecret: testWorkerSecret,
+				CORSOrigins:  []string{"http://127.0.0.1:5173", "http://localhost:5173"},
+				CacheSize:    defaultCacheSize,
+				RateLimit:    defaultRateLimit,
 			},
 		},
 		{
-			name: "missing chrome ws rejected",
+			name: "cache-size and rate-limit from env",
 			args: nil,
 			env: map[string]string{
-				"WAYFARER_API_TOKEN": testToken,
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": testWorkerSecret,
+				"WAYFARER_CACHE_SIZE":    "4096",
+				"WAYFARER_RATE_LIMIT":    "240",
+				"WAYFARER_MEDIA_SECRET":  "  media-hmac-secret  ",
+			},
+			want: config{
+				ListenAddr:   "127.0.0.1:8765",
+				Workers:      []string{testWorkerURL},
+				WorkerSecret: testWorkerSecret,
+				CacheSize:    4096,
+				RateLimit:    240,
+				MediaSecret:  "media-hmac-secret",
+			},
+		},
+		{
+			name: "cache-size and rate-limit flags override env",
+			args: []string{"-cache-size", "512", "-rate-limit", "60"},
+			env: map[string]string{
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": testWorkerSecret,
+				"WAYFARER_CACHE_SIZE":    "4096",
+				"WAYFARER_RATE_LIMIT":    "240",
+			},
+			want: config{
+				ListenAddr:   "127.0.0.1:8765",
+				Workers:      []string{testWorkerURL},
+				WorkerSecret: testWorkerSecret,
+				CacheSize:    512,
+				RateLimit:    60,
+			},
+		},
+		{
+			name: "invalid cache-size env rejected",
+			args: nil,
+			env: map[string]string{
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": testWorkerSecret,
+				"WAYFARER_CACHE_SIZE":    "abc",
 			},
 			wantErr: true,
 		},
 		{
-			name: "whitespace chrome ws rejected",
+			name:    "non-positive cache-size flag rejected",
+			args:    []string{"-cache-size", "0"},
+			env:     baseEnv,
+			wantErr: true,
+		},
+		{
+			name: "invalid rate-limit env rejected",
 			args: nil,
 			env: map[string]string{
-				"WAYFARER_API_TOKEN": testToken,
-				"WAYFARER_CHROME_WS": "   ",
+				"WAYFARER_WORKERS":       testWorkerURL,
+				"WAYFARER_WORKER_SECRET": testWorkerSecret,
+				"WAYFARER_RATE_LIMIT":    "-10",
 			},
+			wantErr: true,
+		},
+		{
+			name:    "non-positive rate-limit flag rejected",
+			args:    []string{"-rate-limit", "0"},
+			env:     baseEnv,
 			wantErr: true,
 		},
 		{
@@ -303,138 +380,32 @@ func TestParseConfig(t *testing.T) {
 	}
 }
 
-func TestDiscoverChromeWS(t *testing.T) {
-	writePortFile := func(t *testing.T, dir, content string) {
-		t.Helper()
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", dir, err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "DevToolsActivePort"), []byte(content), 0o600); err != nil {
-			t.Fatalf("write DevToolsActivePort: %v", err)
-		}
-	}
-
-	t.Run("prefers XDG_CONFIG_HOME google-chrome", func(t *testing.T) {
-		tmp := t.TempDir()
-		xdg := filepath.Join(tmp, "xdg")
-		home := filepath.Join(tmp, "home")
-		writePortFile(t, filepath.Join(xdg, "google-chrome"), "9333\n/devtools/browser/xdg-id\n")
-		writePortFile(t, filepath.Join(home, ".config", "google-chrome"), "9222\n/devtools/browser/home-chrome-id\n")
-
-		t.Setenv("XDG_CONFIG_HOME", xdg)
-		t.Setenv("HOME", home)
-
-		ws, err := discoverChromeWS()
-		if err != nil {
-			t.Fatalf("discoverChromeWS() error = %v", err)
-		}
-		if ws != "ws://127.0.0.1:9333/devtools/browser/xdg-id" {
-			t.Fatalf("discoverChromeWS() = %q, want ws://127.0.0.1:9333/devtools/browser/xdg-id", ws)
-		}
-	})
-
-	t.Run("falls back to HOME .config/google-chrome before chromium", func(t *testing.T) {
-		tmp := t.TempDir()
-		home := filepath.Join(tmp, "home")
-		writePortFile(t, filepath.Join(home, ".config", "google-chrome"), "9222\n/devtools/browser/chrome-id\n")
-		writePortFile(t, filepath.Join(home, ".config", "chromium"), "9223\n/devtools/browser/chromium-id\n")
-
-		t.Setenv("XDG_CONFIG_HOME", "")
-		t.Setenv("HOME", home)
-
-		ws, err := discoverChromeWS()
-		if err != nil {
-			t.Fatalf("discoverChromeWS() error = %v", err)
-		}
-		if ws != "ws://127.0.0.1:9222/devtools/browser/chrome-id" {
-			t.Fatalf("discoverChromeWS() = %q, want ws://127.0.0.1:9222/devtools/browser/chrome-id", ws)
-		}
-	})
-
-	t.Run("falls back to HOME .config/chromium", func(t *testing.T) {
-		tmp := t.TempDir()
-		home := filepath.Join(tmp, "home")
-		writePortFile(t, filepath.Join(home, ".config", "chromium"), "9224\n/devtools/browser/chromium-id\n")
-
-		t.Setenv("XDG_CONFIG_HOME", "")
-		t.Setenv("HOME", home)
-
-		ws, err := discoverChromeWS()
-		if err != nil {
-			t.Fatalf("discoverChromeWS() error = %v", err)
-		}
-		if ws != "ws://127.0.0.1:9224/devtools/browser/chromium-id" {
-			t.Fatalf("discoverChromeWS() = %q, want ws://127.0.0.1:9224/devtools/browser/chromium-id", ws)
-		}
-	})
-
-	t.Run("returns clear error when not found", func(t *testing.T) {
-		tmp := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "xdg"))
-		t.Setenv("HOME", filepath.Join(tmp, "home"))
-
-		_, err := discoverChromeWS()
-		if err == nil {
-			t.Fatal("discoverChromeWS() succeeded, want error")
-		}
-		msg := err.Error()
-		if !strings.Contains(msg, "chrome://inspect/#remote-debugging") || !strings.Contains(msg, "WAYFARER_CHROME_WS") {
-			t.Fatalf("unexpected error message: %q", msg)
-		}
-	})
-
-	t.Run("parseConfig uses auto-discovery when WAYFARER_CHROME_WS is unset and prefers explicit env", func(t *testing.T) {
-		tmp := t.TempDir()
-		writePortFile(t, filepath.Join(tmp, "google-chrome"), "9444\n/devtools/browser/auto-id\n")
-
-		cfg, err := parseConfig(nil, mapGetenv(map[string]string{
-			"XDG_CONFIG_HOME": tmp,
-		}))
-		if err != nil {
-			t.Fatalf("parseConfig() error = %v", err)
-		}
-		if cfg.ChromeWS != "ws://127.0.0.1:9444/devtools/browser/auto-id" {
-			t.Fatalf("cfg.ChromeWS = %q, want ws://127.0.0.1:9444/devtools/browser/auto-id", cfg.ChromeWS)
-		}
-		if !cfg.AllowPublic {
-			t.Fatal("cfg.AllowPublic = false, want true when WAYFARER_API_TOKEN is unset")
-		}
-
-		explicitCfg, err := parseConfig(nil, mapGetenv(map[string]string{
-			"XDG_CONFIG_HOME":    tmp,
-			"WAYFARER_CHROME_WS": testChromeWS,
-		}))
-		if err != nil {
-			t.Fatalf("parseConfig() with explicit WAYFARER_CHROME_WS error = %v", err)
-		}
-		if explicitCfg.ChromeWS != testChromeWS {
-			t.Fatalf("explicitCfg.ChromeWS = %q, want %q", explicitCfg.ChromeWS, testChromeWS)
-		}
-	})
-}
-
 func TestRunCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
 	cfg := config{
-		ListenAddr: "127.0.0.1:0",
-		APIToken:   testToken,
-		ChromeWS:   testChromeWS,
+		ListenAddr:   "127.0.0.1:0",
+		Workers:      []string{testWorkerURL},
+		WorkerSecret: testWorkerSecret,
+		CacheSize:    defaultCacheSize,
+		RateLimit:    defaultRateLimit,
 	}
 	if err := run(ctx, cfg, nil); err != nil {
 		t.Fatalf("run with canceled context returned error: %v", err)
 	}
 }
 
-func TestRunHealthzAndGracefulShutdown(t *testing.T) {
+func TestRunEndpointsAndGracefulShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	cfg := config{
-		ListenAddr: "127.0.0.1:0",
-		APIToken:   testToken,
-		ChromeWS:   testChromeWS,
+		ListenAddr:   "127.0.0.1:0",
+		Workers:      []string{testWorkerURL},
+		WorkerSecret: testWorkerSecret,
+		CacheSize:    defaultCacheSize,
+		RateLimit:    defaultRateLimit,
 	}
 
 	addrCh := make(chan string, 1)
@@ -454,29 +425,83 @@ func TestRunHealthzAndGracefulShutdown(t *testing.T) {
 		t.Fatal("timed out waiting for server to listen")
 	}
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+"/healthz", nil)
-	if err != nil {
-		t.Fatalf("build healthz request: %v", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+testToken)
-
 	client := &http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("GET /healthz failed: %v", err)
-	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /healthz status = %d, want %d", resp.StatusCode, http.StatusOK)
-	}
-	var payload map[string]string
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		t.Fatalf("decode /healthz response: %v", err)
-	}
-	if payload["status"] != "ok" {
-		t.Fatalf("GET /healthz payload = %v, want status=ok", payload)
-	}
+	t.Run("GET /healthz", func(t *testing.T) {
+		resp, err := client.Get("http://" + addr + "/healthz")
+		if err != nil {
+			t.Fatalf("GET /healthz failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /healthz status = %d, want %d", resp.StatusCode, http.StatusOK)
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode /healthz response: %v", err)
+		}
+		if payload["status"] != "ok" {
+			t.Fatalf("GET /healthz payload = %v, want status=ok", payload)
+		}
+	})
+
+	t.Run("GET /v2/status", func(t *testing.T) {
+		resp, err := client.Get("http://" + addr + "/v2/status")
+		if err != nil {
+			t.Fatalf("GET /v2/status failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /v2/status status = %d, want %d", resp.StatusCode, http.StatusOK)
+		}
+		var payload struct {
+			Data struct {
+				Workers []any          `json:"workers"`
+				Cache   map[string]any `json:"cache"`
+			} `json:"data"`
+			Meta struct {
+				FetchedAt string `json:"fetched_at"`
+			} `json:"meta"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode /v2/status response: %v", err)
+		}
+		if len(payload.Data.Workers) != 1 {
+			t.Fatalf("GET /v2/status workers count = %d, want 1", len(payload.Data.Workers))
+		}
+		if payload.Data.Cache == nil || payload.Meta.FetchedAt == "" {
+			t.Fatalf("GET /v2/status payload missing cache or meta.fetched_at: %+v", payload)
+		}
+	})
+
+	t.Run("GET /v2/openapi.json", func(t *testing.T) {
+		resp, err := client.Get("http://" + addr + "/v2/openapi.json")
+		if err != nil {
+			t.Fatalf("GET /v2/openapi.json failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /v2/openapi.json status = %d, want %d", resp.StatusCode, http.StatusOK)
+		}
+		var spec struct {
+			OpenAPI string `json:"openapi"`
+			Info    struct {
+				Version string `json:"version"`
+			} `json:"info"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&spec); err != nil {
+			t.Fatalf("decode /v2/openapi.json response: %v", err)
+		}
+		if spec.OpenAPI != "3.1.0" {
+			t.Fatalf("openapi version = %q, want 3.1.0", spec.OpenAPI)
+		}
+		if spec.Info.Version != "2.0.0" {
+			t.Fatalf("info.version = %q, want 2.0.0", spec.Info.Version)
+		}
+	})
 
 	cancel()
 	select {
@@ -486,77 +511,5 @@ func TestRunHealthzAndGracefulShutdown(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for graceful shutdown")
-	}
-}
-
-func TestRunInvalidScriptsDir(t *testing.T) {
-	tmp := t.TempDir()
-
-	filePath := filepath.Join(tmp, "not-a-dir.js")
-	if err := os.WriteFile(filePath, []byte("() => ({})"), 0o600); err != nil {
-		t.Fatalf("write temp file: %v", err)
-	}
-
-	emptyOverrideDir := filepath.Join(tmp, "empty-override")
-	if err := os.Mkdir(emptyOverrideDir, 0o755); err != nil {
-		t.Fatalf("mkdir empty-override: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(emptyOverrideDir, "feed.js"), []byte("   \n"), 0o600); err != nil {
-		t.Fatalf("write empty feed.js: %v", err)
-	}
-
-	cases := []struct {
-		name       string
-		scriptsDir string
-	}{
-		{
-			name:       "missing directory",
-			scriptsDir: filepath.Join(tmp, "does-not-exist"),
-		},
-		{
-			name:       "regular file instead of directory",
-			scriptsDir: filePath,
-		},
-		{
-			name:       "empty override script file",
-			scriptsDir: emptyOverrideDir,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-
-			cfg := config{
-				ListenAddr: "127.0.0.1:0",
-				APIToken:   testToken,
-				ChromeWS:   testChromeWS,
-				ScriptsDir: tc.scriptsDir,
-			}
-			if err := run(ctx, cfg, nil); err == nil {
-				t.Fatalf("run with scriptsDir %q succeeded, want error", tc.scriptsDir)
-			}
-		})
-	}
-}
-
-func TestRunValidScriptsDirOverride(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "feed.js"), []byte("() => ({ items: [] })"), 0o600); err != nil {
-		t.Fatalf("write override feed.js: %v", err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	cfg := config{
-		ListenAddr: "127.0.0.1:0",
-		APIToken:   testToken,
-		ChromeWS:   testChromeWS,
-		ScriptsDir: dir,
-	}
-	if err := run(ctx, cfg, nil); err != nil {
-		t.Fatalf("run with valid override dir returned error: %v", err)
 	}
 }
